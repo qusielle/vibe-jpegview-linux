@@ -2,25 +2,53 @@
 #include "bitmap_font_data.h"
 
 #include <algorithm>
+#include <iterator>
 
 namespace jpegview_linux {
+namespace {
 
-const BitmapFontGlyph& Terminus9Glyph(unsigned char character) {
-	constexpr unsigned char firstCharacter = 32;
-	constexpr unsigned char lastCharacter = 126;
-	constexpr unsigned char fallbackCharacter = '?';
-	const unsigned char available = character >= firstCharacter && character <= lastCharacter ?
-		character : fallbackCharacter;
-	return kEmbeddedBitmapFontGlyphs[available - firstCharacter];
+constexpr unsigned char kFirstCharacter = 32;
+constexpr unsigned char kLastCharacter = 126;
+constexpr unsigned char kFallbackCharacter = '?';
+
+} // namespace
+
+const BitmapFontFace& TerminusBitmapFont(int pixelSize) {
+	const BitmapFontFace* first = std::begin(kEmbeddedBitmapFontFaces);
+	const BitmapFontFace* last = std::end(kEmbeddedBitmapFontFaces);
+	const auto found = std::lower_bound(first, last, pixelSize,
+		[](const BitmapFontFace& face, int wantedSize) {
+			return face.pixelSize < wantedSize;
+		});
+	if (found == last) return last[-1];
+	if (found == first) return *first;
+	const BitmapFontFace& smaller = found[-1];
+	const BitmapFontFace& larger = *found;
+	return pixelSize - smaller.pixelSize < larger.pixelSize - pixelSize ? smaller : larger;
 }
 
-const std::uint8_t* Terminus9GlyphPixels(const BitmapFontGlyph& glyph) {
-	return kEmbeddedBitmapFontPixels.data() + glyph.pixelOffset;
+const BitmapFontFace* TerminusBitmapFontAtIndex(std::size_t index) {
+	const std::size_t count = TerminusBitmapFontCount();
+	return index < count ? &kEmbeddedBitmapFontFaces[index] : nullptr;
 }
 
-BitmapGlyphInkBounds Terminus9GlyphInkBounds(unsigned char character) {
-	const BitmapFontGlyph& glyph = Terminus9Glyph(character);
-	const std::uint8_t* pixels = Terminus9GlyphPixels(glyph);
+std::size_t TerminusBitmapFontCount() {
+	return sizeof(kEmbeddedBitmapFontFaces) / sizeof(kEmbeddedBitmapFontFaces[0]);
+}
+
+const BitmapFontGlyph& TerminusBitmapGlyph(unsigned char character, int pixelSize) {
+	const unsigned char available = character >= kFirstCharacter && character <= kLastCharacter ?
+		character : kFallbackCharacter;
+	return TerminusBitmapFont(pixelSize).glyphs[available - kFirstCharacter];
+}
+
+const std::uint8_t* TerminusBitmapGlyphPixels(const BitmapFontGlyph& glyph, int pixelSize) {
+	return TerminusBitmapFont(pixelSize).pixels + glyph.pixelOffset;
+}
+
+BitmapGlyphInkBounds TerminusBitmapGlyphInkBounds(unsigned char character, int pixelSize) {
+	const BitmapFontGlyph& glyph = TerminusBitmapGlyph(character, pixelSize);
+	const std::uint8_t* pixels = TerminusBitmapGlyphPixels(glyph, pixelSize);
 	int left = glyph.width;
 	int right = -1;
 	for (int row = 0; row < glyph.height; ++row) {
@@ -34,25 +62,19 @@ BitmapGlyphInkBounds Terminus9GlyphInkBounds(unsigned char character) {
 	return {glyph.bearingLeft + left, right - left + 1};
 }
 
-bool Terminus9CanRender(std::string_view text) {
+bool TerminusBitmapCanRender(std::string_view text) {
 	return std::all_of(text.begin(), text.end(), [](unsigned char character) {
-		return character >= 32 && character <= 126;
+		return character >= kFirstCharacter && character <= kLastCharacter;
 	});
 }
 
-int Terminus9TextWidth(std::string_view text, int scale) {
+int TerminusBitmapTextWidth(std::string_view text, int pixelSize, int scale) {
 	if (text.empty() || scale <= 0) return 0;
 	int width = 0;
-	for (unsigned char character : text) width += Terminus9Glyph(character).advance * scale;
+	for (unsigned char character : text) {
+		width += TerminusBitmapGlyph(character, pixelSize).advance * scale;
+	}
 	return width;
-}
-
-int Terminus9Ascent() {
-	return kEmbeddedBitmapFontAscent;
-}
-
-int Terminus9LineHeight() {
-	return kEmbeddedBitmapFontLineHeight;
 }
 
 } // namespace jpegview_linux

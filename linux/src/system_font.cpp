@@ -17,14 +17,14 @@ namespace {
 
 constexpr const char* kFallbackFont = "Sans 10";
 
-RasterizedText RasterizeTerminus9(std::string_view text, int scale) {
+RasterizedText RasterizeTerminus(std::string_view text, int scale, int pixelSize) {
 	RasterizedText result;
-	if (text.empty() || scale <= 0 || !Terminus9CanRender(text)) return result;
+	if (text.empty() || scale <= 0 || !TerminusBitmapCanRender(text)) return result;
 	int cursorX = 0;
 	int left = 0;
 	int right = 0;
 	for (unsigned char character : text) {
-		const BitmapFontGlyph& glyph = Terminus9Glyph(character);
+		const BitmapFontGlyph& glyph = TerminusBitmapGlyph(character, pixelSize);
 		const int glyphX = cursorX + glyph.bearingLeft * scale;
 		left = std::min(left, glyphX);
 		right = std::max(right, glyphX + glyph.width * scale);
@@ -32,17 +32,17 @@ RasterizedText RasterizeTerminus9(std::string_view text, int scale) {
 		right = std::max(right, cursorX);
 	}
 	result.width = right - left;
-	result.height = Terminus9LineHeight() * scale;
+	result.height = TerminusBitmapFont(pixelSize).lineHeight * scale;
 	result.offsetX = left;
 	if (result.width <= 0 || result.height <= 0) return {};
 	result.argb.assign(static_cast<std::size_t>(result.width) * result.height, 0x00ffffffu);
 
 	cursorX = 0;
 	for (unsigned char character : text) {
-		const BitmapFontGlyph& glyph = Terminus9Glyph(character);
-		const std::uint8_t* pixels = Terminus9GlyphPixels(glyph);
+		const BitmapFontGlyph& glyph = TerminusBitmapGlyph(character, pixelSize);
+		const std::uint8_t* pixels = TerminusBitmapGlyphPixels(glyph, pixelSize);
 		const int glyphX = cursorX + glyph.bearingLeft * scale - left;
-		const int glyphY = (Terminus9Ascent() - glyph.bearingTop) * scale;
+		const int glyphY = (TerminusBitmapFont(pixelSize).ascent - glyph.bearingTop) * scale;
 		for (int row = 0; row < glyph.height; ++row) {
 			for (int column = 0; column < glyph.width; ++column) {
 				if (pixels[row * glyph.width + column] == 0) continue;
@@ -382,7 +382,7 @@ SystemFont& SystemFont::operator=(SystemFont&&) noexcept = default;
 
 int SystemFont::TextWidth(std::string_view text, int scale) const {
 	if (text.empty() || scale <= 0) return 0;
-	if (Terminus9CanRender(text)) return Terminus9TextWidth(text, scale);
+	if (TerminusBitmapCanRender(text)) return TerminusBitmapTextWidth(text, 12, scale);
 	PangoLayout* layout = impl_->Layout(text, scale);
 	if (layout == nullptr) return 0;
 	int width = 0;
@@ -392,13 +392,13 @@ int SystemFont::TextWidth(std::string_view text, int scale) const {
 
 int SystemFont::LineHeight(int scale) const {
 	if (scale <= 0) return 0;
-	return Terminus9LineHeight() * scale;
+	return TerminusBitmapFont(12).lineHeight * scale;
 }
 
 RasterizedText SystemFont::Rasterize(std::string_view text, int scale) const {
 	RasterizedText result;
 	if (text.empty() || scale <= 0) return result;
-	if (Terminus9CanRender(text)) return RasterizeTerminus9(text, scale);
+	if (TerminusBitmapCanRender(text)) return RasterizeTerminus(text, scale, 12);
 	PangoLayout* layout = impl_->Layout(text, scale);
 	if (layout == nullptr) return result;
 	PangoRectangle ink{};

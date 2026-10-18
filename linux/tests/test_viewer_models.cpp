@@ -4584,40 +4584,66 @@ void TestSystemFontResolutionAndUnicodeRendering() {
 	}
 
 	jpegview_linux::SystemFont font("Sans 10");
-	Expect(font.LineHeight() == jpegview_linux::Terminus9LineHeight() &&
+	Expect(font.LineHeight() == jpegview_linux::TerminusBitmapFont(12).lineHeight &&
 		font.TextWidth("iiii") == font.TextWidth("WWWW") &&
-		font.TextWidth("Terminus 9") == jpegview_linux::Terminus9TextWidth("Terminus 9"),
+		font.TextWidth("Terminus 9") == jpegview_linux::TerminusBitmapTextWidth("Terminus 9"),
 		"printable ASCII did not use the fixed-width 9-point bitmap metrics");
-	Expect(jpegview_linux::Terminus9CanRender("Mixed Case 123") &&
-		!jpegview_linux::Terminus9CanRender(u8"café"),
+	Expect(jpegview_linux::TerminusBitmapCanRender("Mixed Case 123") &&
+		!jpegview_linux::TerminusBitmapCanRender(u8"café"),
 		"bitmap-font coverage did not distinguish printable ASCII from Unicode");
-	const jpegview_linux::BitmapFontGlyph& uppercase = jpegview_linux::Terminus9Glyph('A');
-	const jpegview_linux::BitmapFontGlyph& lowercase = jpegview_linux::Terminus9Glyph('a');
+	const jpegview_linux::BitmapFontGlyph& uppercase = jpegview_linux::TerminusBitmapGlyph('A');
+	const jpegview_linux::BitmapFontGlyph& lowercase = jpegview_linux::TerminusBitmapGlyph('a');
 	const jpegview_linux::BitmapGlyphInkBounds narrowGlyph =
-		jpegview_linux::Terminus9GlyphInkBounds('i');
-	Expect(jpegview_linux::Terminus9LineHeight() == 13 && uppercase.advance == 6 &&
+		jpegview_linux::TerminusBitmapGlyphInkBounds('i');
+	Expect(jpegview_linux::TerminusBitmapFont(12).lineHeight == 13 && uppercase.advance == 6 &&
 		uppercase.width == 6 && uppercase.height == 12,
 		"9-point font did not use the embedded 12-pixel monochrome bitmap strike");
 	Expect(narrowGlyph.width > 0 && narrowGlyph.width <
-		jpegview_linux::Terminus9Glyph('i').advance && narrowGlyph.left >= 0 &&
-		narrowGlyph.left + narrowGlyph.width <= jpegview_linux::Terminus9Glyph('i').width,
+		jpegview_linux::TerminusBitmapGlyph('i').advance && narrowGlyph.left >= 0 &&
+		narrowGlyph.left + narrowGlyph.width <= jpegview_linux::TerminusBitmapGlyph('i').width,
 		"bitmap glyph ink bounds included blank advance-cell pixels");
 	Expect(uppercase.pixelOffset != lowercase.pixelOffset,
 		"9-point bitmap font mapped lowercase letters to uppercase glyphs");
+	constexpr int expectedStrikeSizes[] = {12, 14, 16, 18, 20, 22, 24, 28, 32};
+	Expect(jpegview_linux::TerminusBitmapFontCount() ==
+		sizeof(expectedStrikeSizes) / sizeof(expectedStrikeSizes[0]),
+		"embedded Terminus bitmap strike count changed");
+	for (std::size_t strikeIndex = 0;
+		strikeIndex < sizeof(expectedStrikeSizes) / sizeof(expectedStrikeSizes[0]); ++strikeIndex) {
+		const jpegview_linux::BitmapFontFace* strike =
+			jpegview_linux::TerminusBitmapFontAtIndex(strikeIndex);
+		Expect(strike != nullptr && strike->pixelSize == expectedStrikeSizes[strikeIndex] &&
+			strike->lineHeight >= strike->pixelSize && strike->ascent > 0 &&
+			strike->glyphs != nullptr && strike->pixels != nullptr,
+			"embedded Terminus bitmap strike metadata is missing or unordered");
+		for (unsigned int character = 32; character <= 126; ++character) {
+			const jpegview_linux::BitmapFontGlyph& glyph =
+				jpegview_linux::TerminusBitmapGlyph(static_cast<unsigned char>(character),
+					strike->pixelSize);
+			const std::size_t glyphPixelCount =
+				static_cast<std::size_t>(glyph.width) * glyph.height;
+			Expect(glyphPixelCount > 0 && glyph.pixelOffset + glyphPixelCount <= strike->pixelCount,
+				"embedded Terminus strike has a truncated glyph");
+			const std::uint8_t* glyphPixels = strike->pixels + glyph.pixelOffset;
+			Expect(std::all_of(glyphPixels, glyphPixels + glyphPixelCount,
+				[](std::uint8_t value) { return value == 0 || value == 255; }),
+				"embedded Terminus strike contains antialiased pixels");
+		}
+	}
 	const std::uint8_t expectedAdvance = uppercase.advance;
 	for (unsigned int character = 32; character <= 126; ++character) {
-		const jpegview_linux::BitmapFontGlyph& glyph = jpegview_linux::Terminus9Glyph(
+		const jpegview_linux::BitmapFontGlyph& glyph = jpegview_linux::TerminusBitmapGlyph(
 			static_cast<unsigned char>(character));
 		Expect(glyph.advance == expectedAdvance,
 			"9-point Terminus bitmap glyphs do not use a fixed-width advance");
-		const std::uint8_t* pixels = jpegview_linux::Terminus9GlyphPixels(glyph);
+		const std::uint8_t* pixels = jpegview_linux::TerminusBitmapGlyphPixels(glyph);
 		const std::size_t pixelCount = static_cast<std::size_t>(glyph.width) * glyph.height;
 		Expect(std::all_of(pixels, pixels + pixelCount, [](std::uint8_t value) {
 			return value == 0 || value == 255;
 		}), "embedded Terminus glyph contains antialiased pixel values");
 	}
 	const jpegview_linux::RasterizedText asciiRaster = font.Rasterize("Mixed Case");
-	Expect(asciiRaster.width > 0 && asciiRaster.height == jpegview_linux::Terminus9LineHeight() &&
+	Expect(asciiRaster.width > 0 && asciiRaster.height == jpegview_linux::TerminusBitmapFont(12).lineHeight &&
 		!asciiRaster.argb.empty() &&
 		std::any_of(asciiRaster.argb.begin(), asciiRaster.argb.end(), [](std::uint32_t pixel) {
 			return (pixel >> 24) == 255;

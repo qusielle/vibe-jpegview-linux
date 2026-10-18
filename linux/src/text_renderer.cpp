@@ -62,7 +62,7 @@ TextRenderer::CacheEntry* TextRenderer::FindOrCreate(const std::string& text, in
 	if (raster.width <= 0 || raster.height <= 0 || raster.argb.empty()) return nullptr;
 	// Bitmap text uses one-bit ink and transparent white padding. Nearest
 	// sampling prevents faint edge pixels from leaking beyond the final glyph.
-	const bool bitmapText = Terminus9CanRender(text);
+	const bool bitmapText = TerminusBitmapCanRender(text);
 	if (bitmapText) SDL_SetHint(kRenderScaleQualityHint, kBitmapTextScaleQuality);
 	SDL_Texture* texture = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_ARGB8888,
 		SDL_TEXTUREACCESS_STATIC, raster.width, raster.height);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <cstddef>
 #include <string_view>
 
 namespace jpegview_linux {
@@ -19,12 +20,22 @@ struct BitmapGlyphInkBounds {
 	int width = 0;
 };
 
-const BitmapFontGlyph& Terminus9Glyph(unsigned char character);
-const std::uint8_t* Terminus9GlyphPixels(const BitmapFontGlyph& glyph);
-BitmapGlyphInkBounds Terminus9GlyphInkBounds(unsigned char character);
-bool Terminus9CanRender(std::string_view text);
-int Terminus9TextWidth(std::string_view text, int scale = 1);
-int Terminus9Ascent();
-int Terminus9LineHeight();
+struct BitmapFontFace {
+	int pixelSize = 0;
+	int ascent = 0;
+	int lineHeight = 0;
+	const BitmapFontGlyph* glyphs = nullptr;
+	const std::uint8_t* pixels = nullptr;
+	std::size_t pixelCount = 0;
+};
+
+const BitmapFontFace& TerminusBitmapFont(int pixelSize = 12);
+const BitmapFontFace* TerminusBitmapFontAtIndex(std::size_t index);
+std::size_t TerminusBitmapFontCount();
+const BitmapFontGlyph& TerminusBitmapGlyph(unsigned char character, int pixelSize = 12);
+const std::uint8_t* TerminusBitmapGlyphPixels(const BitmapFontGlyph& glyph, int pixelSize = 12);
+BitmapGlyphInkBounds TerminusBitmapGlyphInkBounds(unsigned char character, int pixelSize = 12);
+bool TerminusBitmapCanRender(std::string_view text);
+int TerminusBitmapTextWidth(std::string_view text, int pixelSize = 12, int scale = 1);
 
 } // namespace jpegview_linux
