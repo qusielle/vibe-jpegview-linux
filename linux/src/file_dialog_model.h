@@ -104,6 +104,20 @@ struct FileDialogPreviewSize {
 	int height = 0;
 };
 
+struct FileDialogLayoutMetrics {
+	int locationOffset = 0;
+	int fieldTitleOffset = 0;
+	int inputTopOffset = 0;
+	int inputHeight = 0;
+	int listTopOffset = 0;
+	int rowHeight = 0;
+	int footerHeight = 0;
+	int tabTopOffset = 8;
+	int tabHeight = 0;
+	int headerActionTopOffset = 0;
+	int minimumHeight = 0;
+};
+
 struct FileDialogPreviewFooterLayout {
 	int filenameWidth = 0;
 	int detailsWidth = 0;
@@ -132,7 +146,13 @@ int FileDialogScrollForThumbPosition(const FileDialogScrollbarGeometry& geometry
 
 // Returns the preview image area inside a pane, accounting for its label,
 // frame inset, and combined filename/details footer.
-FileDialogPreviewSize FileDialogPreviewImageSize(int paneWidth, int paneHeight);
+FileDialogPreviewSize FileDialogPreviewImageSize(int paneWidth, int paneHeight,
+	int verticalPadding = 64);
+// Shared font-aware geometry for the viewer and the file-dialog model tests.
+// Keeping these calculations together prevents large-font layout fixes from
+// drifting between rendering and minimum-window sizing.
+FileDialogLayoutMetrics CalculateFileDialogLayoutMetrics(
+	int lineHeight, int configuredMinimum = 260);
 
 // Shares one footer row between the left-aligned filename and right-aligned
 // image details, reserving at least half the content width for the filename.

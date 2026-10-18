@@ -513,12 +513,22 @@ they support.
     places. An invalid template leaves the coordinates visible but disables the map action. The
     window title uses a configurable pattern whose default keeps the current
     position and total before the filename, followed by dimensions and size; double-page mode shows
-    both visible positions. Menus, dialogs, tooltips,
-    and panels use the hinted 9-point Terminus bitmap when the complete string is printable ASCII,
-    preserving lowercase letters as drawn and using crisp one-bit pixels without antialiased edges. Strings
-    containing other characters use the desktop's configured UI font through Pango, retaining Unicode
-    shaping and automatic installed-font fallback; translucent surfaces provide a consistent visual
-    treatment. Bitmap-font text textures use nearest-neighbor sampling so the globally selected
+    both visible positions. Menus, dialogs, tooltips, and panels use the embedded Terminus bitmap by
+    default. Automatic sizing scales the 12-pixel baseline by SDL-reported display DPI and selects the
+    nearest native strike, preferring the larger strike on a tie (14 pixels at about 109 DPI).
+    Automatic sizing is capped at the largest size supported by the selected font mode.
+    The available bitmap strikes are 12, 14, 16, 18, 20, 22, 24, 28, and 32 pixels. **Advanced
+    configuration → Appearance** lets you choose automatic sizing or a fixed pixel size, and switch to
+    the desktop system font for every UI string. System font sizes are selectable from 8 to 24 pixels.
+    If SDL cannot report display DPI, automatic sizing uses the 96-DPI baseline. `settings.conf` stores
+    these choices as `ui_font=bitmap|system` and `ui_font_size=auto|N`; a comment shows the selected
+    size's human label, and explicit sizes do not follow DPI.
+    Bitmap sizes are normalized to a real embedded strike. In bitmap mode, Unicode text continues to
+    use the desktop font through Pango, retaining shaping and installed-font fallback; set
+    `JPEGVIEW_FONT` to a Pango font description such as `Sans` to override desktop font discovery;
+    the selected automatic or fixed UI pixel size controls both system-font text and Unicode fallback.
+    Translucent surfaces provide a consistent visual treatment. Bitmap-font text textures use
+    nearest-neighbor sampling so the globally selected
     best-quality image filter cannot interpolate faint pixels into the blank edge of a glyph cell;
     image textures retain the best-quality filter.
 
@@ -594,10 +604,10 @@ for TAR/TGZ, 7z/CB7, and ordinary unencrypted RAR browsing. Encrypted 7z and RAR
 private plugins; release Docker images include both.
 SDL2 development headers are not required because the frontend uses the small
 ABI declared in `src/sdl_abi.h`; Pango development
-headers and codec development packages are needed at compile time. The font stack is loaded only
-when text outside the embedded printable-ASCII bitmap is used, so normal startup and ASCII UI do not
-pay its initialization cost. The AppImage bundles these libraries while continuing to discover the
-user's system fonts through Fontconfig.
+headers and codec development packages are needed at compile time. The Pango font stack is initialized
+when system-font mode is selected or text outside the embedded printable-ASCII bitmap is rendered.
+The AppImage bundles these libraries while continuing to discover the user's system fonts through
+Fontconfig.
 
 On Ubuntu 20.04, install the compiler, make, and SDL2 runtime first:
 
@@ -894,12 +904,19 @@ remain at their native size and are centered. Larger images are reduced to fit a
 
 The native navigation panel, menus, tooltips, information overlays, and modal dialogs use
 semi-transparent backgrounds so the image remains partially visible underneath them. Printable
-ASCII text uses the crisp embedded 9-point Terminus bitmap. The atlas is generated from
-`TerminusTTF-4.47.0.ttf` by extracting its embedded 12-pixel monochrome strike at 96 dpi; the
-scalable outlines are deliberately not used. The TTF itself is not bundled. Text requiring Unicode
-uses the desktop font discovered from XFCE, GTK, xsettingsd, or KDE configuration. Set
-`JPEGVIEW_FONT` to a Pango font description such as `Sans 11` to override desktop discovery for that
-Unicode fallback.
+ASCII text uses the crisp embedded Terminus bitmap by default. The atlas is generated from
+`TerminusTTF-4.47.0.ttf` by extracting its embedded monochrome strikes at their native sizes; the
+scalable outlines are deliberately not used, and the TTF itself is not bundled. Automatic font sizing
+uses the active display's SDL DPI, scaling a 12-pixel baseline from 96 DPI and selecting the nearest
+native strike (ties prefer the larger size), up to the largest size supported by that mode. Select
+**UI font** and **UI font size** in Advanced configuration → Appearance, or set
+`ui_font=bitmap|system` and `ui_font_size=auto|N` in `settings.conf`. The size menu
+lists only embedded strikes in bitmap mode and pixel sizes 8 through 24 in system mode. Explicit
+numeric sizes remain fixed when moving between displays. If SDL cannot report display DPI, automatic
+sizing uses the 96-DPI baseline. System mode sends ASCII and Unicode through Pango using the desktop
+font discovered from XFCE, GTK, xsettingsd, or KDE configuration. Set `JPEGVIEW_FONT` to a Pango font
+description such as `Sans` to override desktop discovery; the selected automatic or fixed UI pixel
+size controls both system-font text and bitmap-mode Unicode fallback.
 
 The main image title is controlled by `window_title_pattern` in `settings.conf`, or by **Window title
 pattern** under Advanced configuration → Appearance. Its default, `[%p] %f (%m) - %a`, preserves the
@@ -1164,7 +1181,9 @@ commands, without saving that choice. The compact menu keeps common navigation, 
 fullscreen, and fit-window-to-image commands available. **Advanced configuration...** appears
 immediately before **Help...** in either menu view. It groups config-only options into Behavior,
 Appearance, Panels & dialogs, Magnifying glass, Crop, Image defaults, and Performance & batch. In
-Appearance, set the main window's title pattern; the three-line legend explains every supported `%` code.
+Appearance, choose the UI font backend and size or set the main window's title pattern; bitmap mode
+offers only its embedded strikes, while system mode offers pixel sizes from 8 through 24. The
+three-line title legend explains every supported `%` code.
 The dialog also shows the resolved settings-file path. In that window, use Tab/Shift+Tab
 to switch groups, Up/Down to choose a setting, Left/Right to adjust it, and Enter to toggle/cycle or
 edit a value; Ctrl+A selects all in a text edit and Ctrl+V pastes. Valid edits commit when switching

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "bitmap_font.h"
+
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -33,6 +35,10 @@ public:
 	SystemFont(SystemFont&&) noexcept;
 	SystemFont& operator=(SystemFont&&) noexcept;
 
+	bool Configure(bool useSystemFont, int pixelSize);
+	bool UsesBitmapFont(std::string_view text) const;
+	BitmapGlyphInkBounds GlyphInkBounds(unsigned char character) const;
+	std::uint64_t ConfigurationRevision() const;
 	int TextWidth(std::string_view text, int scale = 1) const;
 	int LineHeight(int scale = 1) const;
 	RasterizedText Rasterize(std::string_view text, int scale = 1) const;

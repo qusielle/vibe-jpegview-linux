@@ -18,6 +18,6 @@ struct PerspectiveCorrectionDialogLayout {
 };
 
 PerspectiveCorrectionDialogLayout BuildPerspectiveCorrectionDialogLayout(
-	int windowWidth, int windowHeight);
+	int windowWidth, int windowHeight, int lineHeight = 13);
 
 } // namespace jpegview_linux

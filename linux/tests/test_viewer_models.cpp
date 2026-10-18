@@ -1,6 +1,7 @@
 #include "test_harness.h"
 #include "test_support.h"
 #include "free_rotation_model.h"
+#include "editing_dialog_layout.h"
 #include "perspective_correction_model.h"
 #include "perspective_dialog_layout.h"
 
@@ -214,6 +215,57 @@ void TestPerspectiveCorrectionDialogLayoutAdaptsToSmallWindows() {
 		resized.message.y >= resized.toggles[2].y + resized.toggles[2].h,
 		"normal perspective status and help overlap the option controls");
 
+	const PerspectiveCorrectionDialogLayout largeFont =
+		BuildPerspectiveCorrectionDialogLayout(1024, 768, 35);
+	Expect(!largeFont.compact && largeFont.dialog.h >= 521 &&
+		largeFont.sliders[0].y - 35 - 4 >= largeFont.dialog.y + 14 + 35 &&
+		largeFont.sliders[0].y + largeFont.sliders[0].h <= largeFont.sliders[1].y - 35 - 4 &&
+		largeFont.message.y >= largeFont.toggles[2].y + largeFont.toggles[2].h &&
+		largeFont.message.y + largeFont.message.h < largeFont.helpY &&
+		largeFont.helpY + 2 * 35 + 4 <= largeFont.buttons[0].y &&
+		fitsWindow(largeFont.dialog, 1024, 768),
+		"large-font perspective controls or help overlap their expanded layout");
+	const PerspectiveCorrectionDialogLayout defaultFont =
+		BuildPerspectiveCorrectionDialogLayout(1024, 768, 13);
+	Expect(!defaultFont.compact &&
+		defaultFont.sliders[0].y == defaultFont.dialog.y + 86,
+		"normal perspective slider position changed at the default UI font size");
+	const int actualBitmapLineHeights[] = {13, 15, 17, 20, 22, 24, 26, 31, 35};
+	for (const int lineHeight : actualBitmapLineHeights) {
+		const PerspectiveCorrectionDialogLayout layout =
+			BuildPerspectiveCorrectionDialogLayout(1024, 768, lineHeight);
+		Expect(!layout.compact && !layout.veryCompact &&
+			layout.message.y >= layout.toggles[2].y + layout.toggles[2].h + 4 &&
+			layout.message.y + lineHeight <= layout.helpY - 4 &&
+			layout.helpY + 2 * lineHeight + 4 <= layout.buttons[0].y,
+			"perspective footer overlapped a native bitmap strike's controls");
+	}
+
+	const PerspectiveCorrectionDialogLayout largeFontCompact =
+		BuildPerspectiveCorrectionDialogLayout(640, 400, 35);
+	Expect(largeFontCompact.compact &&
+		largeFontCompact.message.y >= largeFontCompact.toggles[0].y +
+			largeFontCompact.toggles[0].h &&
+		largeFontCompact.message.y + largeFontCompact.message.h <
+			largeFontCompact.helpY &&
+		largeFontCompact.helpY + 35 <= largeFontCompact.buttons[0].y &&
+		fitsWindow(largeFontCompact.dialog, 640, 400),
+		"large-font perspective controls became unreachable in a short window");
+
+	const PerspectiveCorrectionDialogLayout largeFontVeryCompact =
+		BuildPerspectiveCorrectionDialogLayout(640, 240, 35);
+	const int veryCompactLabel0Y = largeFontVeryCompact.sliders[0].y - 35 - 4;
+	const int veryCompactLabel1Y = largeFontVeryCompact.sliders[1].y - 35 - 4;
+	Expect(largeFontVeryCompact.veryCompact && veryCompactLabel0Y >=
+		largeFontVeryCompact.dialog.y &&
+		veryCompactLabel1Y >= largeFontVeryCompact.sliders[0].y +
+			largeFontVeryCompact.sliders[0].h &&
+		largeFontVeryCompact.sliders[1].y + largeFontVeryCompact.sliders[1].h <=
+			largeFontVeryCompact.toggles[0].y &&
+		largeFontVeryCompact.toggles[0].y + largeFontVeryCompact.toggles[0].h <=
+			largeFontVeryCompact.buttons[0].y,
+		"very-compact large-font perspective labels or controls overlap");
+
 	const PerspectiveCorrectionDialogLayout dense =
 		BuildPerspectiveCorrectionDialogLayout(640, 200);
 	Expect(dense.compact && dense.message.h == 0 && dense.helpY == -1 &&
@@ -268,6 +320,46 @@ void TestPerspectiveCorrectionDialogLayoutAdaptsToSmallWindows() {
 				layout.dialog.y + layout.dialog.h),
 			"perspective help text does not fit the selected compact layout");
 	}
+}
+
+void TestResizeDialogLayoutReflowsForLargeFonts() {
+	using namespace jpegview_linux;
+	const ResizeDialogLayout compact =
+		BuildResizeDialogLayout(640, 320, 35, 100, 116, 96, 18);
+	Expect(compact.compact && compact.dialog.h == 288 &&
+		compact.fields[0].y == compact.fields[1].y &&
+		compact.fields[2].y == compact.fields[3].y &&
+		compact.fields[0].y < compact.fields[2].y &&
+		compact.percentSlider.y == compact.fields[0].y &&
+		compact.percentSlider.x >= compact.fields[0].x + compact.fields[0].w + 10 + 18 + 4,
+		"short large-font resize dialog did not reflow into two columns");
+	for (const SDL_Rect& field : compact.fields) {
+		Expect(field.y + field.h <= compact.buttons[0].y &&
+			field.y + field.h <= compact.dialog.y + compact.dialog.h,
+			"large-font resize field overlaps the action row or escapes the dialog");
+	}
+	Expect(compact.buttons[0].x + compact.buttons[0].w < compact.buttons[1].x &&
+		compact.buttons[0].y + compact.buttons[0].h <=
+			compact.dialog.y + compact.dialog.h,
+		"large-font resize buttons overlap or escape their dialog");
+	Expect(compact.footerY < 0,
+		"resize help footer was drawn through the compact input fields");
+
+	const ResizeDialogLayout regular =
+		BuildResizeDialogLayout(1024, 768, 13, 86, 86, 39, 6);
+	Expect(!regular.compact && regular.fields[0].x == regular.dialog.x + 190 &&
+		regular.fields[3].y > regular.fields[2].y &&
+		regular.percentSlider.x == regular.dialog.x + 320,
+		"normal resize layout changed while adding compact font support");
+	const ResizeDialogLayout largeFontRegular =
+		BuildResizeDialogLayout(1280, 800, 35, 100, 116, 96, 18);
+	Expect(!largeFontRegular.compact &&
+		largeFontRegular.percentSlider.x >= largeFontRegular.fields[0].x +
+			largeFontRegular.fields[0].w + 14 + 18,
+		"large-font resize percent unit overlaps the normal-layout slider");
+	Expect(DialogFooterYBelowContent(288, 233, 223, 35) < 0 &&
+		DialogFooterYBelowContent(290, 250, 190, 13) == 229,
+		"compact dialog footer was not omitted when it could overlap content");
 }
 
 void TestViewportManualZoomPanAndRestore() {
@@ -4662,6 +4754,33 @@ void TestSystemFontResolutionAndUnicodeRendering() {
 	const std::string invalidUtf8 = std::string("valid") + static_cast<char>(0xff);
 	Expect(font.TextWidth(invalidUtf8) > 0 && !font.Rasterize(invalidUtf8).argb.empty(),
 		"system font did not replace malformed UTF-8 safely");
+	const std::uint64_t initialFontRevision = font.ConfigurationRevision();
+	Expect(font.Configure(true, 16) && font.ConfigurationRevision() == initialFontRevision + 1 &&
+		!font.UsesBitmapFont("ASCII") && !font.UsesBitmapFont(u8"café"),
+		"system mode did not route printable ASCII through the configured system font");
+	Expect(font.TextWidth("iiii") < font.TextWidth("WWWW") &&
+		font.Rasterize("ASCII").width > 0 && font.LineHeight() > 0,
+		"system mode did not use system-font measurement and rasterization for ASCII");
+	jpegview_linux::SystemFont smallerSystemFont("DejaVu Sans 11");
+	Expect(smallerSystemFont.Configure(true, 12) &&
+		font.TextWidth("WWWW") > smallerSystemFont.TextWidth("WWWW") &&
+		font.LineHeight() > smallerSystemFont.LineHeight() &&
+		font.Rasterize("ASCII").height > smallerSystemFont.Rasterize("ASCII").height,
+		"system font pixel-size selection did not change measured and rasterized text size");
+	const std::uint64_t systemFontRevision = font.ConfigurationRevision();
+	Expect(!font.Configure(true, 16) && font.ConfigurationRevision() == systemFontRevision,
+		"unchanged UI font configuration invalidated the font revision");
+	const int originalSystemLineHeight = font.LineHeight();
+	const int originalSystemTextWidth = font.TextWidth("WWWW");
+	Expect(font.Configure(true, 24) && font.LineHeight() > originalSystemLineHeight &&
+		font.TextWidth("WWWW") > originalSystemTextWidth && font.Configure(true, 16) &&
+		font.LineHeight() == originalSystemLineHeight &&
+		font.TextWidth("WWWW") == originalSystemTextWidth,
+		"reconfiguring an initialized system font retained stale font sizing or line metrics");
+	Expect(font.Configure(false, 16) && font.UsesBitmapFont("ASCII") &&
+		font.TextWidth("ASCII") == jpegview_linux::TerminusBitmapTextWidth("ASCII", 16) &&
+		font.Rasterize("ASCII").height == jpegview_linux::TerminusBitmapFont(16).lineHeight,
+		"bitmap mode did not use the selected native strike for drawing and measurement");
 }
 
 void TestPlaybackSchedulerTimingAndModes() {
@@ -5578,6 +5697,7 @@ const TestCase kTests[] = {
 	{"viewport-navigation-resets-transient-zoom", &TestViewportNavigationResetsTransientZoom},
 	{"viewport-fit-relative-zoom-mode", &TestViewportFitRelativeZoomMode},
 	{"resize-model-aspect-ratio-validation-and-filters", &TestResizeModelAspectRatioValidationAndFilters},
+	{"resize-dialog-layout-reflows-for-large-fonts", &TestResizeDialogLayoutReflowsForLargeFonts},
 	{"resize-dialog-controller", &TestResizeDialogController},
 	{"crop-size-dialog-controller", &TestCropSizeDialogController},
 	{"archive-password-dialog-model", &TestArchivePasswordDialogModel},

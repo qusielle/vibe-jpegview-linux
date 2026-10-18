@@ -1878,10 +1878,43 @@ void TestFileDialogPreviewSelectionAndBackgroundLoading() {
 		jpegview_linux::FileDialogPreviewImageSize(320, 468);
 	const jpegview_linux::FileDialogPreviewSize tinyPreviewSize =
 		jpegview_linux::FileDialogPreviewImageSize(8, 10);
+	const jpegview_linux::FileDialogPreviewSize largeFontPreviewSize =
+		jpegview_linux::FileDialogPreviewImageSize(260, 468, 82);
+	const jpegview_linux::FileDialogLayoutMetrics defaultDialogMetrics =
+		jpegview_linux::CalculateFileDialogLayoutMetrics(13);
+	const jpegview_linux::FileDialogLayoutMetrics largeFontDialogMetrics =
+		jpegview_linux::CalculateFileDialogLayoutMetrics(33);
 	Expect(defaultPreviewSize.width == 244 && defaultPreviewSize.height == 404 &&
 		widerPreviewSize.width == 304 && widerPreviewSize.height == 404 &&
-		tinyPreviewSize.width == 1 && tinyPreviewSize.height == 1,
-		"preview image target did not follow the pane size and its content insets");
+		tinyPreviewSize.width == 1 && tinyPreviewSize.height == 1 &&
+		largeFontPreviewSize.width == 244 && largeFontPreviewSize.height == 386,
+		"font-aware file-dialog preview bounds changed unexpectedly");
+	Expect(
+		defaultDialogMetrics.locationOffset == 42 &&
+		defaultDialogMetrics.fieldTitleOffset == 68 &&
+		defaultDialogMetrics.inputTopOffset == 86 &&
+		defaultDialogMetrics.inputHeight == 28 &&
+		defaultDialogMetrics.listTopOffset == 112 &&
+		defaultDialogMetrics.rowHeight == 26 &&
+		defaultDialogMetrics.footerHeight == 48 &&
+		defaultDialogMetrics.tabHeight == 28 &&
+		defaultDialogMetrics.headerActionTopOffset == 40 &&
+		defaultDialogMetrics.minimumHeight == 260,
+		"default file-dialog metrics changed unexpectedly");
+	Expect(
+		largeFontDialogMetrics.locationOffset == 53 &&
+		largeFontDialogMetrics.fieldTitleOffset == 92 &&
+		largeFontDialogMetrics.inputTopOffset == 130 &&
+		largeFontDialogMetrics.inputHeight == 43 &&
+		largeFontDialogMetrics.listTopOffset == 191 &&
+		largeFontDialogMetrics.rowHeight == 43 &&
+		largeFontDialogMetrics.footerHeight == 88 &&
+		largeFontDialogMetrics.tabHeight == 43 &&
+		largeFontDialogMetrics.headerActionTopOffset == 51 &&
+		largeFontDialogMetrics.minimumHeight == 340,
+		"large-font file-dialog metrics did not preserve its adaptive row and footer geometry");
+	Expect(jpegview_linux::CalculateFileDialogLayoutMetrics(0, 0).minimumHeight == 180,
+		"zero line height and configured minimum were not clamped safely");
 	const jpegview_linux::FileDialogPreviewFooterLayout normalFooter =
 		jpegview_linux::CalculateFileDialogPreviewFooterLayout(304, 80, 120);
 	const jpegview_linux::FileDialogPreviewFooterLayout narrowFooter =

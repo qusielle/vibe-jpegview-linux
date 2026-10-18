@@ -37,8 +37,24 @@ void TextRenderer::SetRenderer(SDL_Renderer* renderer) {
 	renderer_ = renderer;
 }
 
+void TextRenderer::SetFont(SystemFont& font) noexcept {
+	if (font_ == &font && cachedFontRevision_ == font.ConfigurationRevision()) return;
+	Clear();
+	font_ = &font;
+	cachedFontRevision_ = font.ConfigurationRevision();
+}
+
 void TextRenderer::Clear() {
 	cache_.clear();
+	cachedFontRevision_ = font_ == nullptr ? 0 : font_->ConfigurationRevision();
+}
+
+bool TextRenderer::UsesBitmapFont(const std::string& text) const {
+	return font_ != nullptr && font_->UsesBitmapFont(text);
+}
+
+BitmapGlyphInkBounds TextRenderer::GlyphInkBounds(unsigned char character) const {
+	return font_ == nullptr ? BitmapGlyphInkBounds{} : font_->GlyphInkBounds(character);
 }
 
 int TextRenderer::TextWidth(const std::string& text, int scale) const {
@@ -51,6 +67,9 @@ int TextRenderer::LineHeight(int scale) const {
 
 TextRenderer::CacheEntry* TextRenderer::FindOrCreate(const std::string& text, int scale) {
 	if (renderer_ == nullptr || font_ == nullptr || text.empty() || scale <= 0) return nullptr;
+	if (cachedFontRevision_ != font_->ConfigurationRevision()) {
+		Clear();
+	}
 	const std::string key = std::to_string(scale) + '\n' + text;
 	auto found = cache_.find(key);
 	if (found != cache_.end()) {
@@ -62,7 +81,7 @@ TextRenderer::CacheEntry* TextRenderer::FindOrCreate(const std::string& text, in
 	if (raster.width <= 0 || raster.height <= 0 || raster.argb.empty()) return nullptr;
 	// Bitmap text uses one-bit ink and transparent white padding. Nearest
 	// sampling prevents faint edge pixels from leaking beyond the final glyph.
-	const bool bitmapText = TerminusBitmapCanRender(text);
+	const bool bitmapText = font_->UsesBitmapFont(text);
 	if (bitmapText) SDL_SetHint(kRenderScaleQualityHint, kBitmapTextScaleQuality);
 	SDL_Texture* texture = SDL_CreateTexture(renderer_, SDL_PIXELFORMAT_ARGB8888,
 		SDL_TEXTUREACCESS_STATIC, raster.width, raster.height);

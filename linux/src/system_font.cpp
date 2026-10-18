@@ -334,6 +334,10 @@ struct SystemFont::Impl {
 			font = api->fontDescriptionFromString(description.c_str());
 		}
 		if (font == nullptr) return false;
+		if (configuredPixelSize > 0) {
+			api->fontDescriptionSetAbsoluteSize(font,
+				static_cast<double>(configuredPixelSize) * PANGO_SCALE);
+		}
 		map = api->ft2FontMapNew();
 		if (map == nullptr) return false;
 		api->ft2FontMapSetResolution(reinterpret_cast<PangoFT2FontMap*>(map), 96.0, 96.0);
@@ -373,6 +377,12 @@ struct SystemFont::Impl {
 	mutable PangoFontMap* map = nullptr;
 	mutable PangoContext* context = nullptr;
 	mutable PangoLayout* layout = nullptr;
+	bool useSystemFont = false;
+	int bitmapPixelSize = 12;
+	int configuredPixelSize = 0;
+	std::uint64_t configurationRevision = 1;
+	mutable int measuredLineHeightScale = 0;
+	mutable int measuredLineHeight = 0;
 };
 
 SystemFont::SystemFont(std::string description) : impl_(std::make_unique<Impl>(std::move(description))) {}
@@ -380,9 +390,40 @@ SystemFont::~SystemFont() = default;
 SystemFont::SystemFont(SystemFont&&) noexcept = default;
 SystemFont& SystemFont::operator=(SystemFont&&) noexcept = default;
 
+bool SystemFont::Configure(bool useSystemFont, int pixelSize) {
+	pixelSize = std::max(1, pixelSize);
+	const int bitmapPixelSize = TerminusBitmapFont(pixelSize).pixelSize;
+	if (impl_->useSystemFont == useSystemFont && impl_->bitmapPixelSize == bitmapPixelSize &&
+		impl_->configuredPixelSize == pixelSize) return false;
+	impl_->useSystemFont = useSystemFont;
+	impl_->bitmapPixelSize = bitmapPixelSize;
+	impl_->configuredPixelSize = pixelSize;
+	if (impl_->font != nullptr) {
+		impl_->api->fontDescriptionSetAbsoluteSize(impl_->font,
+			static_cast<double>(pixelSize) * PANGO_SCALE);
+	}
+	impl_->measuredLineHeightScale = 0;
+	impl_->measuredLineHeight = 0;
+	++impl_->configurationRevision;
+	return true;
+}
+
+bool SystemFont::UsesBitmapFont(std::string_view text) const {
+	return !impl_->useSystemFont && TerminusBitmapCanRender(text);
+}
+
+BitmapGlyphInkBounds SystemFont::GlyphInkBounds(unsigned char character) const {
+	return impl_->useSystemFont ? BitmapGlyphInkBounds{} :
+		TerminusBitmapGlyphInkBounds(character, impl_->bitmapPixelSize);
+}
+
+std::uint64_t SystemFont::ConfigurationRevision() const {
+	return impl_->configurationRevision;
+}
+
 int SystemFont::TextWidth(std::string_view text, int scale) const {
 	if (text.empty() || scale <= 0) return 0;
-	if (TerminusBitmapCanRender(text)) return TerminusBitmapTextWidth(text, 12, scale);
+	if (UsesBitmapFont(text)) return TerminusBitmapTextWidth(text, impl_->bitmapPixelSize, scale);
 	PangoLayout* layout = impl_->Layout(text, scale);
 	if (layout == nullptr) return 0;
 	int width = 0;
@@ -392,13 +433,30 @@ int SystemFont::TextWidth(std::string_view text, int scale) const {
 
 int SystemFont::LineHeight(int scale) const {
 	if (scale <= 0) return 0;
-	return TerminusBitmapFont(12).lineHeight * scale;
+	const int bitmapLineHeight = TerminusBitmapFont(impl_->bitmapPixelSize).lineHeight * scale;
+	// Bitmap-only UI geometry stays independent of Pango initialization. Unicode
+	// fallback text carries its own raster bounds; system mode measures Pango here.
+	if (!impl_->useSystemFont) return bitmapLineHeight;
+	// Layout and hit-testing ask for this metric repeatedly. Shape the probe only
+	// once per configuration/scale, rather than once for every label and row.
+	if (impl_->measuredLineHeightScale == scale && impl_->measuredLineHeight > 0) {
+		return impl_->measuredLineHeight;
+	}
+	PangoLayout* layout = impl_->Layout("Ag", scale);
+	if (layout == nullptr) return bitmapLineHeight;
+	int systemLineHeight = 0;
+	impl_->api->layoutGetPixelSize(layout, nullptr, &systemLineHeight);
+	impl_->measuredLineHeightScale = scale;
+	impl_->measuredLineHeight = systemLineHeight > 0 ? systemLineHeight : bitmapLineHeight;
+	return impl_->measuredLineHeight;
 }
 
 RasterizedText SystemFont::Rasterize(std::string_view text, int scale) const {
 	RasterizedText result;
 	if (text.empty() || scale <= 0) return result;
-	if (TerminusBitmapCanRender(text)) return RasterizeTerminus(text, scale, 12);
+	if (UsesBitmapFont(text)) {
+		return RasterizeTerminus(text, scale, impl_->bitmapPixelSize);
+	}
 	PangoLayout* layout = impl_->Layout(text, scale);
 	if (layout == nullptr) return result;
 	PangoRectangle ink{};

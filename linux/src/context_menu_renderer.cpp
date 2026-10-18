@@ -1,6 +1,5 @@
 #include "context_menu_renderer.h"
 
-#include "bitmap_font.h"
 #include "chrome_renderer.h"
 #include "text_renderer.h"
 
@@ -43,8 +42,8 @@ void ContextMenuRendererAdapter::Render(const std::vector<MenuItem>& items,
 						textRenderer_.TextWidth(label.substr(0, visibleOffset), 1);
 					int underlineWidth = std::max(1,
 						textRenderer_.TextWidth(label.substr(visibleOffset, 1), 1));
-					if (TerminusBitmapCanRender(label)) {
-						const BitmapGlyphInkBounds ink = TerminusBitmapGlyphInkBounds(
+					if (textRenderer_.UsesBitmapFont(label)) {
+						const BitmapGlyphInkBounds ink = textRenderer_.GlyphInkBounds(
 							static_cast<unsigned char>(label[visibleOffset]));
 						if (ink.width > 0) {
 							underlineX += ink.left;

@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <string>
+#include <vector>
 
 namespace jpegview_linux {
 
@@ -85,10 +86,13 @@ public:
 
 private:
 	void NormalizeDraft();
+	void RebuildUiFontSizeField();
 	void EnsureScroll();
 	void EnsureSelectionVisible();
 
 	ViewerSettings draft_;
+	AdvancedConfigurationField uiFontSizeField_;
+	std::vector<const char*> uiFontSizeChoiceLabels_;
 	std::string editingText_;
 	std::string message_;
 	std::size_t scroll_ = 0;

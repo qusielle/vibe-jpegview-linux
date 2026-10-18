@@ -9,6 +9,7 @@
 #include "image_transform_pixels.h"
 #include "processing_recipe.h"
 #include "tiff_metadata_reader.h"
+#include "ui_font_settings.h"
 
 #include <array>
 #include <cerrno>
@@ -1974,6 +1975,9 @@ void TestSettingsRoundTripAndMalformedValues() {
 	Expect(jpegview_linux::ViewerSettings{}.customSlideshowIntervalSeconds == 3.0 &&
 		jpegview_linux::ViewerSettings{}.customMovieFramesPerSecond == 25.0,
 		"custom playback settings changed the existing start-command defaults");
+	Expect(!jpegview_linux::ViewerSettings{}.useSystemUiFont &&
+		jpegview_linux::ViewerSettings{}.uiFontSizePx == 0,
+		"UI font defaults did not preserve bitmap rendering with automatic DPI sizing");
 	Expect(!jpegview_linux::ViewerSettings{}.pixelColorSamplerEnabled,
 		"pixel color sampler was enabled in the built-in settings defaults");
 	Expect(jpegview_linux::ViewerSettings{}.gpsMapProviderUrl ==
@@ -2001,6 +2005,8 @@ void TestSettingsRoundTripAndMalformedValues() {
 	expected.customSlideshowIntervalSeconds = 7.25;
 	expected.customMovieFramesPerSecond = 48.5;
 	expected.transparencyPattern = jpegview_linux::TransparencyPattern::Checkerboard;
+	expected.useSystemUiFont = true;
+	expected.uiFontSizePx = 20;
 	expected.thumbnailPanelWidth = 287;
 	expected.fileDialogWidth = 1040;
 	expected.fileDialogHeight = 735;
@@ -2064,6 +2070,11 @@ void TestSettingsRoundTripAndMalformedValues() {
 		"saved config omitted enabled hidden-image filtering");
 	Expect(settingsContents.find("minimum_image_size_kib=25\n") != std::string::npos,
 		"saved config omitted the minimum-image-size threshold");
+	Expect(settingsContents.find("ui_font=system\n") != std::string::npos &&
+		settingsContents.find("ui_font_size=20\n") != std::string::npos &&
+		settingsContents.find("Current UI font size choice: 20 px (Extra large)") !=
+			std::string::npos,
+		"saved config omitted the selected system font mode or numeric size");
 	const std::size_t titleSettingPosition = settingsContents.find("window_title_pattern=");
 	const std::size_t titleCommentPosition = settingsContents.rfind("# Window title codes:", titleSettingPosition);
 	const std::string titleCommentText = titleSettingPosition == std::string::npos ||
@@ -2106,6 +2117,9 @@ void TestSettingsRoundTripAndMalformedValues() {
 		"saved config omitted the fit-relative zoom setting or its explanation");
 	Expect(loaded.transparencyPattern == expected.transparencyPattern,
 		"transparent-image pattern did not round-trip");
+	Expect(loaded.useSystemUiFont == expected.useSystemUiFont &&
+		loaded.uiFontSizePx == expected.uiFontSizePx,
+		"UI font mode and size did not round-trip");
 	Expect(loaded.thumbnailPanelWidth == expected.thumbnailPanelWidth,
 		"thumbnail panel width did not round-trip");
 	Expect(loaded.fileDialogWidth == expected.fileDialogWidth &&
@@ -2166,7 +2180,7 @@ void TestSettingsRoundTripAndMalformedValues() {
 		"show_zoom_navigator=maybe\npixel_color_sampler_enabled=maybe\n"
 		"manga_mode_inverts_left_right=maybe\n"
 		"spacebar_navigates_images=maybe\nfolder_wrap_around=maybe\nskip_hidden_images=maybe\n"
-		"minimum_image_size_kib=1048577\n"
+		"minimum_image_size_kib=1048577\nui_font=invalid\nui_font_size=broken\n"
 		"fit_relative_zoom_mode=maybe\n"
 		"custom_slideshow_interval_seconds=nan\ncustom_movie_frames_per_second=broken\n"
 		"transparency_pattern=diagonal\n"
@@ -2206,6 +2220,8 @@ void TestSettingsRoundTripAndMalformedValues() {
 	Expect(loaded.customSlideshowIntervalSeconds == 3.0 &&
 		loaded.customMovieFramesPerSecond == 25.0,
 		"malformed custom playback settings did not preserve their legacy-equivalent defaults");
+	Expect(!loaded.useSystemUiFont && loaded.uiFontSizePx == 0,
+		"malformed UI font settings did not preserve the original default mode and automatic size");
 	Expect(loaded.transparencyPattern == jpegview_linux::TransparencyPattern::Black,
 		"malformed transparency pattern did not retain the default black background");
 	Expect(loaded.thumbnailPanelWidth == jpegview_linux::kDefaultThumbnailPanelWidth,
@@ -2230,7 +2246,7 @@ void TestSettingsRoundTripAndMalformedValues() {
 		"malformed cache size did not retain its default");
 
 	const fs::path clamped = temporary.path() / "clamped.conf";
-	WriteText(clamped, "manual_zoom=1000\nthumbnail_panel_width=2\n"
+	WriteText(clamped, "manual_zoom=1000\nui_font=system\nui_font_size=999\nthumbnail_panel_width=2\n"
 		"file_dialog_width=1\nfile_dialog_height=999999\nfile_dialog_preview_ratio=4\n"
 		"magnifying_glass_width=1\nmagnifying_glass_height=999999\n"
 		"magnifying_glass_zoom_level=4\n"
@@ -2256,9 +2272,16 @@ void TestSettingsRoundTripAndMalformedValues() {
 		loaded.userCropAspectWidth == jpegview_linux::kMaximumFixedCropDimension &&
 		loaded.userCropAspectHeight == 5 &&
 		loaded.customSlideshowIntervalSeconds == 0.1 &&
-		loaded.customMovieFramesPerSecond == 100.0 &&
+		loaded.customMovieFramesPerSecond == 100.0 && loaded.useSystemUiFont &&
+		loaded.uiFontSizePx == 24 &&
 		loaded.cacheSizeMiB == jpegview_linux::kMaximumCacheSizeMiB,
 		"out-of-range settings were not clamped to their public limits");
+
+	const fs::path unavailableBitmapSize = temporary.path() / "bitmap-size.conf";
+	WriteText(unavailableBitmapSize, "ui_font=bitmap\nui_font_size=13\n");
+	Expect(jpegview_linux::LoadViewerSettings(unavailableBitmapSize, loaded) &&
+		!loaded.useSystemUiFont && loaded.uiFontSizePx == 14,
+		"unavailable bitmap size was not normalized to the nearest embedded strike");
 
 	jpegview_linux::ViewerSettings unchanged;
 	unchanged.scaleMode = "sentinel";
@@ -2272,6 +2295,61 @@ void TestSettingsRoundTripAndMalformedValues() {
 	Expect(jpegview_linux::LoadViewerSettings(settingsPath, loaded) &&
 		loaded.windowTitlePattern == expected.windowTitlePattern,
 		"invalid settings save replaced the last valid title pattern");
+}
+
+void TestUiFontDpiAndModeSpecificSizeChoices() {
+	using jpegview_linux::UiFontMode;
+	UiFontMode mode = UiFontMode::System;
+	Expect(jpegview_linux::ParseUiFontMode("bitmap", mode) && mode == UiFontMode::Bitmap &&
+		jpegview_linux::ParseUiFontMode("system", mode) && mode == UiFontMode::System &&
+		!jpegview_linux::ParseUiFontMode("other", mode),
+		"UI font mode parser accepted an unsupported setting");
+	Expect(std::string(jpegview_linux::UiFontModeSettingName(UiFontMode::Bitmap)) == "bitmap" &&
+		std::string(jpegview_linux::UiFontModeSettingName(UiFontMode::System)) == "system",
+		"UI font mode serializer changed its stable setting values");
+
+	const std::vector<int> bitmapSizes = jpegview_linux::AvailableUiFontSizes(UiFontMode::Bitmap);
+	const std::vector<int> expectedBitmapSizes = {12, 14, 16, 18, 20, 22, 24, 28, 32};
+	Expect(bitmapSizes == expectedBitmapSizes,
+		"bitmap mode exposed sizes without matching embedded strikes or omitted a real strike");
+	const auto& bitmapChoices = jpegview_linux::UiFontSizeChoices(UiFontMode::Bitmap);
+	Expect(bitmapChoices.size() == bitmapSizes.size() + 1 && bitmapChoices[0].pixelSize == 0 &&
+		bitmapChoices[0].label == "Automatic (DPI)" &&
+		bitmapChoices[1].label == "12 px (Small)" &&
+		bitmapChoices[2].label == "14 px (Medium)" &&
+		bitmapChoices[3].label == "16 px (Large)",
+		"bitmap size choices did not show actual pixel sizes with readable labels");
+	Expect(jpegview_linux::UiFontSizeLabel(UiFontMode::Bitmap, 0) == "Automatic (DPI)" &&
+		jpegview_linux::UiFontSizeLabel(UiFontMode::Bitmap, 14) == "14 px (Medium)" &&
+		jpegview_linux::UiFontSizeLabel(UiFontMode::System, 20) == "20 px (Extra large)",
+		"config labels did not match the selected numeric font sizes");
+	const auto& systemChoices = jpegview_linux::UiFontSizeChoices(UiFontMode::System);
+	Expect(systemChoices.size() == 18 && systemChoices.front().pixelSize == 0 &&
+		systemChoices[1].pixelSize == 8 && systemChoices.back().pixelSize == 24,
+		"system font mode did not expose its full supported numeric size range");
+
+	Expect(jpegview_linux::ResolveUiFontPixelSize(UiFontMode::Bitmap, 0, 96.0) == 12 &&
+		jpegview_linux::ResolveUiFontPixelSize(UiFontMode::Bitmap, 0, 108.8) == 14 &&
+		jpegview_linux::ResolveUiFontPixelSize(UiFontMode::Bitmap, 0, 144.0) == 18 &&
+		jpegview_linux::ResolveUiFontPixelSize(UiFontMode::Bitmap, 0, 192.0) == 24,
+		"automatic bitmap size did not select the closest genuine strike for display DPI");
+	Expect(jpegview_linux::ResolveUiFontPixelSize(UiFontMode::Bitmap, 0, 120.0) == 16,
+		"automatic bitmap sizing did not prefer the larger strike when DPI landed between sizes");
+	Expect(jpegview_linux::ResolveUiFontPixelSize(UiFontMode::Bitmap, 0, 72.0) == 12 &&
+		jpegview_linux::ResolveUiFontPixelSize(UiFontMode::Bitmap, 0,
+			std::numeric_limits<double>::quiet_NaN()) == 12,
+		"invalid or lower-than-baseline DPI did not preserve the readable 12 px baseline");
+	Expect(jpegview_linux::ResolveUiFontPixelSize(UiFontMode::Bitmap, 0, 500.0) == 32 &&
+		jpegview_linux::ResolveUiFontPixelSize(UiFontMode::System, 0, 500.0) == 24,
+		"very high display DPI did not clamp to the largest available font size");
+	Expect(jpegview_linux::ResolveUiFontPixelSize(UiFontMode::System, 0, 108.8) == 14 &&
+		jpegview_linux::ResolveUiFontPixelSize(UiFontMode::System, 16, 192.0) == 16,
+		"system font sizing ignored display DPI or scaled an explicit pixel size");
+	Expect(jpegview_linux::NormalizeUiFontSize(UiFontMode::Bitmap, 13) == 14 &&
+		jpegview_linux::NormalizeUiFontSize(UiFontMode::Bitmap, 15) == 16 &&
+		jpegview_linux::NormalizeUiFontSize(UiFontMode::System, 7) == 8 &&
+		jpegview_linux::NormalizeUiFontSize(UiFontMode::System, 99) == 24,
+		"font size normalization did not respect mode-specific limits");
 }
 
 void TestGpsMapProviderUrlValidationAndCoordinateFormatting() {
@@ -2365,7 +2443,8 @@ void TestAdvancedConfigurationModelCategoriesAndRoundTrips() {
 			"skip_hidden_images", "minimum_image_size_kib", "fit_relative_zoom_mode",
 			"custom_slideshow_interval_seconds",
 			"custom_movie_frames_per_second"},
-		{"transparency_pattern", "show_histogram", "window_title_pattern"},
+		{"ui_font", "ui_font_size", "transparency_pattern", "show_histogram",
+			"window_title_pattern"},
 		{"thumbnail_panel_width", "file_dialog_width", "file_dialog_height",
 			"file_dialog_preview_ratio"},
 		{"magnifying_glass_width", "magnifying_glass_height", "magnifying_glass_zoom_level"},
@@ -2409,16 +2488,34 @@ void TestAdvancedConfigurationModelCategoriesAndRoundTrips() {
 			++fieldTotal;
 		}
 	}
-	Expect(fieldTotal == 39, "advanced configuration did not expose every requested setting");
+	Expect(fieldTotal == 41, "advanced configuration did not expose every requested setting");
 	Expect(model.SelectCategory(static_cast<int>(Category::Behavior)) &&
 		model.FieldValue(2) == "Off" && model.FieldValue(3) == "On" &&
 		model.FieldValue(4) == "25" && model.FieldValue(5) == "On" &&
 		model.FieldValue(6) == "4.3 sec" && model.FieldValue(7) == "33.5 fps",
 		"behavior settings did not display their draft values");
 	Expect(model.SelectCategory(static_cast<int>(Category::Appearance)) &&
-		model.FieldValue(0) == "White" && model.FieldValue(1) == "On" &&
-		model.FieldValue(2) == source.windowTitlePattern,
+		model.FieldValue(0) == "Terminus bitmap" && model.FieldValue(1) == "Automatic (DPI)" &&
+		model.FieldValue(2) == "White" && model.FieldValue(3) == "On" &&
+		model.FieldValue(4) == source.windowTitlePattern,
 		"choice or boolean setting values were not formatted for display");
+	const auto* bitmapFontSizeField = model.FieldAt(1);
+	Expect(bitmapFontSizeField != nullptr && bitmapFontSizeField->choiceCount == 10 &&
+		std::string(bitmapFontSizeField->choices[1]) == "12 px (Small)" &&
+		std::string(bitmapFontSizeField->choices[2]) == "14 px (Medium)",
+		"bitmap font size selector exposed a size without an embedded strike");
+	model.SelectRow(0);
+	Expect(model.AdjustSelected(1) && model.Draft().useSystemUiFont &&
+			model.FieldAt(1)->choiceCount == 18,
+		"switching to the system font did not update the available size choices");
+	model.SelectRow(1);
+	Expect(model.AdjustSelected(1) && model.Draft().uiFontSizePx == 8 &&
+		model.FieldValue(1) == "8 px (Small)",
+		"system font size choices did not update their numeric draft value");
+	model.SelectRow(0);
+	Expect(model.AdjustSelected(1) && !model.Draft().useSystemUiFont &&
+		model.Draft().uiFontSizePx == 12 && model.FieldAt(1)->choiceCount == 10,
+		"switching back to bitmaps did not normalize size to an available strike");
 	Expect(model.SelectCategory(static_cast<int>(Category::PanelsAndDialogs)) &&
 		model.FieldValue(3) == "37.5%",
 		"file-dialog preview ratio did not use its percentage display format");
@@ -2493,17 +2590,17 @@ void TestAdvancedConfigurationModelCategoriesAndRoundTrips() {
 		"fit-relative zoom setting did not toggle in both advanced-configuration controls");
 
 	model.SelectCategory(static_cast<int>(Category::Appearance));
-	model.SelectRow(0);
+	model.SelectRow(2);
 	Expect(model.AdjustSelected(1) &&
 		model.Draft().transparencyPattern == jpegview_linux::TransparencyPattern::Checkerboard,
 		"appearance choice did not advance to the next transparency pattern");
 	Expect(model.AdjustSelected(1) &&
 		model.Draft().transparencyPattern == jpegview_linux::TransparencyPattern::Black,
 		"appearance choice did not wrap after its final value");
-	model.SelectRow(1);
+	model.SelectRow(3);
 	Expect(model.ActivateSelected() && !model.Draft().showHistogram,
 		"appearance boolean did not toggle on activation");
-	model.SelectRow(2);
+	model.SelectRow(4);
 	model.BeginEdit();
 	model.SelectAll();
 	Expect(model.AppendText("%f - [%i/%n] - %a") && model.CommitEdit() &&
@@ -2701,7 +2798,7 @@ void TestAdvancedConfigurationModelValidationAndCancellation() {
 	model.CancelEdit();
 
 	model.SelectCategory(static_cast<int>(Category::Appearance));
-	model.SelectRow(2);
+	model.SelectRow(4);
 	model.BeginEdit();
 	model.SelectAll();
 	model.AppendText("%f %q");
@@ -5015,6 +5112,7 @@ const TestCase kTests[] = {
 	{"portable-processing-recipe-json-round-trip-and-validation", &TestPortableProcessingRecipeJsonRoundTripAndValidation},
 	{"processing-recipe-file-operations-use-worker-results", &TestProcessingRecipeFileOperationsUseWorkerResults},
 	{"settings-round-trip-and-malformed-values", &TestSettingsRoundTripAndMalformedValues},
+	{"ui-font-dpi-and-mode-specific-size-choices", &TestUiFontDpiAndModeSpecificSizeChoices},
 	{"runtime-settings-owner-commit-semantics", &TestRuntimeSettingsOwnerCommitSemantics},
 	{"advanced-configuration-model-categories-and-round-trips", &TestAdvancedConfigurationModelCategoriesAndRoundTrips},
 	{"advanced-configuration-model-validation-and-cancellation", &TestAdvancedConfigurationModelValidationAndCancellation},

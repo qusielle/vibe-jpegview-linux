@@ -1,6 +1,7 @@
 #include "settings.h"
 
 #include "atomic_file.h"
+#include "ui_font_settings.h"
 
 #include <algorithm>
 #include <cctype>
@@ -177,6 +178,16 @@ bool LoadViewerSettings(const fs::path& filename, ViewerSettings& settings) {
 			}
 		} else if (key == "transparency_pattern") {
 			(void)ParseTransparencyPattern(value, loaded.transparencyPattern);
+		} else if (key == "ui_font") {
+			UiFontMode mode = loaded.useSystemUiFont ? UiFontMode::System : UiFontMode::Bitmap;
+			if (ParseUiFontMode(value, mode)) loaded.useSystemUiFont = mode == UiFontMode::System;
+		} else if (key == "ui_font_size") {
+			if (value == "auto") {
+				loaded.uiFontSizePx = 0;
+			} else {
+				int parsed = 0;
+				if (ParseInt(value, parsed) && parsed > 0) loaded.uiFontSizePx = parsed;
+			}
 		} else if (key == "thumbnail_panel_width") {
 			try {
 				std::size_t parsedCharacters = 0;
@@ -313,6 +324,8 @@ bool LoadViewerSettings(const fs::path& filename, ViewerSettings& settings) {
 		}
 	}
 	if (!input.eof() && input.fail()) return false;
+	loaded.uiFontSizePx = NormalizeUiFontSize(loaded.useSystemUiFont ?
+		UiFontMode::System : UiFontMode::Bitmap, loaded.uiFontSizePx);
 	settings = std::move(loaded);
 	return true;
 }
@@ -337,12 +350,21 @@ bool SaveViewerSettings(const fs::path& filename, const ViewerSettings& settings
 	const double magnifyingGlassZoomLevel = std::isfinite(settings.magnifyingGlassZoomLevel) ?
 		std::clamp(settings.magnifyingGlassZoomLevel, MagnifyingGlassModel::kMinimumZoomLevel,
 			MagnifyingGlassModel::kMaximumZoomLevel) : MagnifyingGlassModel::kDefaultZoomLevel;
+	const UiFontMode uiFontMode = settings.useSystemUiFont ? UiFontMode::System : UiFontMode::Bitmap;
+	const int uiFontSizePx = NormalizeUiFontSize(uiFontMode, settings.uiFontSizePx);
+	const std::string uiFontSizeLabel = UiFontSizeLabel(uiFontMode, uiFontSizePx);
 
 	AtomicFileWriter atomicOutput(filename);
 	if (!atomicOutput) return false;
 	{
 		std::ostream& output = atomicOutput.Stream();
 		output << "# JPEGView Linux display, dialog, magnifier, and batch-operation settings\n"
+		       << "# Terminus bitmap uses native embedded strikes; system selects the desktop font for all text.\n"
+		       << "# Automatic UI size follows display DPI and stops at the largest size supported by the font mode.\n"
+		       << "ui_font=" << UiFontModeSettingName(uiFontMode) << '\n'
+		       << "# Current UI font size choice: " << uiFontSizeLabel << ". Numeric sizes are pixels.\n"
+		       << "# Size labels: 8-12 Small, 13-14 Medium, 15-16 Large, 17-20 Extra large, 21+ Very large.\n"
+		       << "ui_font_size=" << (uiFontSizePx == 0 ? "auto" : std::to_string(uiFontSizePx)) << '\n'
 		       << "scale_mode=" << settings.scaleMode << '\n'
 		       << "sort_mode=" << settings.sortMode << '\n'
 		       << "sort_ascending=" << (settings.sortAscending ? 1 : 0) << '\n'

@@ -51,7 +51,9 @@ struct ResizeSliderPaint {
 
 struct ResizeDialogPaint {
 	bool visible = false;
+	bool compact = false;
 	SDL_Rect dialog{};
+	int footerY = -1;
 	std::string originalSize;
 	std::string message;
 	std::array<ResizeFieldPaint, 4> fields;
@@ -69,6 +71,8 @@ struct DialogTogglePaint {
 struct FreeRotationDialogPaint {
 	bool visible = false;
 	bool applying = false;
+	bool compact = false;
+	bool veryCompact = false;
 	SDL_Rect dialog{};
 	SDL_Rect angleSlider{};
 	int angleKnobX = 0;
@@ -115,7 +119,10 @@ struct CropSizeUnitPaint {
 
 struct FixedCropSizeDialogPaint {
 	bool visible = false;
+	bool compact = false;
 	SDL_Rect dialog{};
+	int helpY = 201;
+	int messageY = 222;
 	std::string message;
 	std::array<CropSizeFieldPaint, 2> fields;
 	std::array<CropSizeUnitPaint, 2> units;
@@ -135,6 +142,15 @@ struct BatchCopyDialogPaint {
 	bool visible = false;
 	SDL_Rect dialog{};
 	SDL_Rect list{};
+	int headerHeight = 22;
+	int rowHeight = 24;
+	int sourceColumnX = 42;
+	int dateColumnX = 245;
+	int destinationColumnX = 380;
+	int placeholderHeadingY = 68;
+	int placeholderHelpY = 92;
+	int placeholderHelpStep = 18;
+	int messageY = -1;
 	SDL_Rect pattern{};
 	int rightX = 0;
 	int rightWidth = 0;
@@ -163,6 +179,7 @@ public:
 	void Render(const BatchCopyDialogPaint& paint);
 
 private:
+	std::string ClipText(const std::string& value, int maximumWidth) const;
 	void Fill(const SDL_Rect& rect, Uint8 red, Uint8 green, Uint8 blue, Uint8 alpha);
 	void DrawButton(const DialogButtonPaint& button, bool compact);
 

@@ -56,6 +56,10 @@ struct ViewerSettings {
 	double customSlideshowIntervalSeconds = 3.0;
 	double customMovieFramesPerSecond = 25.0;
 	TransparencyPattern transparencyPattern = TransparencyPattern::Black;
+	bool useSystemUiFont = false;
+	// Zero selects automatic DPI sizing; bitmap mode normalizes other values to
+	// an embedded strike, while system mode accepts 8 through 24 pixels.
+	int uiFontSizePx = 0;
 	int thumbnailPanelWidth = kDefaultThumbnailPanelWidth;
 	int fileDialogWidth = kDefaultFileDialogWidth;
 	int fileDialogHeight = kDefaultFileDialogHeight;

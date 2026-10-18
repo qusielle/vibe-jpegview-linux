@@ -687,23 +687,31 @@ sleep 0.15
 assert_title_prefix "01-first.ppm" "manga reading order did not make Right return to the preceding spread"
 if [ "$visual_assertions" -eq 1 ]; then
 	DISPLAY=":$display_number" xdotool key ctrl+t
-	sleep 0.2
 	DISPLAY=":$display_number" import -window "$window_id" "$temporary/spread-thumbnails.png"
 	thumbnail_capture_height=$(identify -format '%h' "$temporary/spread-thumbnails.png")
 	thumbnail_row_height=112
 	thumbnail_current_y=$(((thumbnail_capture_height - thumbnail_row_height) / 2 + thumbnail_row_height / 2))
 	thumbnail_partner_y=$((thumbnail_current_y + thumbnail_row_height))
 	thumbnail_following_y=$((thumbnail_partner_y + thumbnail_row_height))
-	current_thumbnail_background=$(convert "$temporary/spread-thumbnails.png" \
-		-format "%[pixel:p{5,$thumbnail_current_y}]" info:)
-	partner_thumbnail_background=$(convert "$temporary/spread-thumbnails.png" \
-		-format "%[pixel:p{5,$thumbnail_partner_y}]" info:)
-	following_thumbnail_background=$(convert "$temporary/spread-thumbnails.png" \
-		-format "%[pixel:p{5,$thumbnail_following_y}]" info:)
-	if [ "$current_thumbnail_background" != 'srgb(32,58,82)' ] || \
-		[ "$partner_thumbnail_background" != 'srgb(32,58,82)' ] || \
-		[ "$following_thumbnail_background" = 'srgb(32,58,82)' ]; then
-		echo "UI smoke test: thumbnail panel did not highlight exactly the active spread pair" >&2
+	spread_thumbnails_highlighted=0
+	for _ in $(seq 1 40); do
+		DISPLAY=":$display_number" import -window "$window_id" "$temporary/spread-thumbnails.png"
+		current_thumbnail_background=$(convert "$temporary/spread-thumbnails.png" \
+			-format "%[pixel:p{5,$thumbnail_current_y}]" info:)
+		partner_thumbnail_background=$(convert "$temporary/spread-thumbnails.png" \
+			-format "%[pixel:p{5,$thumbnail_partner_y}]" info:)
+		following_thumbnail_background=$(convert "$temporary/spread-thumbnails.png" \
+			-format "%[pixel:p{5,$thumbnail_following_y}]" info:)
+		if [ "$current_thumbnail_background" = 'srgb(32,58,82)' ] && \
+			[ "$partner_thumbnail_background" = 'srgb(32,58,82)' ] && \
+			[ "$following_thumbnail_background" != 'srgb(32,58,82)' ]; then
+			spread_thumbnails_highlighted=1
+			break
+		fi
+		sleep 0.05
+	done
+	if [ "$spread_thumbnails_highlighted" -ne 1 ]; then
+		echo "UI smoke test: thumbnail panel did not highlight exactly the active spread pair ($current_thumbnail_background/$partner_thumbnail_background/$following_thumbnail_background)" >&2
 		exit 1
 	fi
 fi
@@ -2216,12 +2224,20 @@ if [ -n "$krita_project" ]; then
 	launch_viewer "$krita_project"
 	assert_title_prefix "17-flattened.kra" "Krita input did not open as a single image"
 	if [ "$visual_assertions" -eq 1 ]; then
-		DISPLAY=":$display_number" import -window "$window_id" "$temporary/krita-capture.png"
 		krita_geometry=$(DISPLAY=":$display_number" xdotool getwindowgeometry --shell "$window_id")
 		krita_width=$(printf '%s\n' "$krita_geometry" | sed -n 's/^WIDTH=//p')
 		krita_height=$(printf '%s\n' "$krita_geometry" | sed -n 's/^HEIGHT=//p')
-		krita_center=$(convert "$temporary/krita-capture.png" \
-			-format "%[hex:p{$((krita_width / 2)),$((krita_height / 2))}]" info:)
+		krita_center=''
+		for _ in $(seq 1 40); do
+			DISPLAY=":$display_number" import -window "$window_id" \
+				"$temporary/krita-capture.png"
+			krita_center=$(convert "$temporary/krita-capture.png" \
+				-format "%[hex:p{$((krita_width / 2)),$((krita_height / 2))}]" info:)
+			case "$krita_center" in
+				*14508C*) break ;;
+			esac
+			sleep 0.05
+		done
 		case "$krita_center" in
 			*14508C*) ;;
 			*) echo "UI smoke test: Krita project did not render its flattened image ($krita_center)" >&2; exit 1 ;;
@@ -3310,12 +3326,20 @@ if [ "$visual_assertions" -eq 1 ]; then
 	if [ "$confirmation_width" -lt 360 ]; then confirmation_width=360; fi
 	preview_pixel_x=$(((viewer_width - confirmation_width) / 2 + 18 + 56))
 	preview_pixel_y=$(((viewer_height - 180) / 2 + 64 + 36))
-	preview_pixel=$(convert "$temporary/delete-confirmation.png" \
-		-format "%[hex:p{$preview_pixel_x,$preview_pixel_y}]" info: | tr 'A-F' 'a-f')
-	case "$preview_pixel" in
-		ff00ff*) ;;
-		*) echo "UI smoke test: delete confirmation did not show the cached image preview ($preview_pixel)" >&2; exit 1 ;;
-	esac
+	delete_preview_visible=0
+	for _ in $(seq 1 40); do
+		DISPLAY=":$display_number" import -window "$window_id" "$temporary/delete-confirmation.png"
+		preview_pixel=$(convert "$temporary/delete-confirmation.png" \
+			-format "%[hex:p{$preview_pixel_x,$preview_pixel_y}]" info: | tr 'A-F' 'a-f')
+		case "$preview_pixel" in
+			ff00ff*) delete_preview_visible=1; break ;;
+		esac
+		sleep 0.05
+	done
+	if [ "$delete_preview_visible" -ne 1 ]; then
+		echo "UI smoke test: delete confirmation did not show the cached image preview ($preview_pixel)" >&2
+		exit 1
+	fi
 fi
 DISPLAY=":$display_number" xdotool key Escape
 assert_title_prefix "01-delete-preview.ppm" "Escape did not cancel delete confirmation"
@@ -4177,11 +4201,37 @@ if command -v cc >/dev/null 2>&1 && command -v convert >/dev/null 2>&1; then
 		viewer_geometry=$(DISPLAY=":$display_number" xdotool getwindowgeometry --shell "$window_id")
 		viewer_width=$(printf '%s\n' "$viewer_geometry" | sed -n 's/^WIDTH=//p')
 		viewer_height=$(printf '%s\n' "$viewer_geometry" | sed -n 's/^HEIGHT=//p')
+		animation_center_color() {
+			DISPLAY=":$display_number" import -window "$window_id" "$temporary/animation-frame.png"
+			convert "$temporary/animation-frame.png" -format \
+				"%[hex:p{$((viewer_width / 2)),$((viewer_height / 2))}]" info:
+		}
+		pause_animation_and_read_color() {
+			# Hold the displayed frame while comparing it with the clipboard result.
+			DISPLAY=":$display_number" xdotool key p
+			pause_color_previous=''
+			pause_color_stable_samples=0
+			pause_color_current=''
+			for _ in $(seq 1 40); do
+				pause_color_current=$(animation_center_color)
+				if [ "$pause_color_current" = "$pause_color_previous" ]; then
+					pause_color_stable_samples=$((pause_color_stable_samples + 1))
+				else
+					pause_color_stable_samples=0
+				fi
+				if [ "$pause_color_stable_samples" -ge 5 ]; then
+					printf '%s' "$pause_color_current"
+					return 0
+				fi
+				pause_color_previous=$pause_color_current
+				sleep 0.05
+			done
+			echo "UI smoke test: animation frame did not stay paused long enough to copy" >&2
+			return 1
+		}
 		animation_color=''
 		for _ in $(seq 1 100); do
-			DISPLAY=":$display_number" import -window "$window_id" "$temporary/animation-frame.png"
-			animation_color=$(convert "$temporary/animation-frame.png" -format \
-				"%[hex:p{$((viewer_width / 2)),$((viewer_height / 2))}]" info:)
+			animation_color=$(animation_center_color)
 			case "$animation_color" in FF0000|0000FF) break ;; esac
 			sleep 0.05
 		done
@@ -4189,7 +4239,7 @@ if command -v cc >/dev/null 2>&1 && command -v convert >/dev/null 2>&1; then
 			echo "UI smoke test: animated frame was not visible ($animation_color)" >&2
 			exit 1
 		fi
-		first_animation_color=$animation_color
+		first_animation_color=$(pause_animation_and_read_color)
 		DISPLAY=":$display_number" xdotool key ctrl+c
 		copied_animation_color=''
 		for _ in $(seq 1 30); do
@@ -4210,17 +4260,31 @@ if command -v cc >/dev/null 2>&1 && command -v convert >/dev/null 2>&1; then
 		fi
 		assert_title_prefix "Copied original-size image to clipboard" \
 			"first animation-frame copy did not finish"
+		DISPLAY=":$display_number" xdotool key p
 		second_animation_color=''
 		for _ in $(seq 1 100); do
-			DISPLAY=":$display_number" import -window "$window_id" "$temporary/animation-frame.png"
-			second_animation_color=$(convert "$temporary/animation-frame.png" -format \
-				"%[hex:p{$((viewer_width / 2)),$((viewer_height / 2))}]" info:)
+			second_animation_color=$(animation_center_color)
 			if [ "$second_animation_color" != "$first_animation_color" ]; then break; fi
 			sleep 0.05
 		done
 		if [ "$second_animation_color" = "$first_animation_color" ]; then
 			echo "UI smoke test: animated fixture did not advance to another frame" >&2
 			exit 1
+		fi
+		second_animation_color=$(pause_animation_and_read_color)
+		if [ "$second_animation_color" = "$first_animation_color" ]; then
+			# Playback may advance between the first changed screenshot and the
+			# pause event. Step once while paused to capture the other known frame.
+			DISPLAY=":$display_number" xdotool key --clearmodifiers bracketright
+			for _ in $(seq 1 40); do
+				second_animation_color=$(animation_center_color)
+				if [ "$second_animation_color" != "$first_animation_color" ]; then break; fi
+				sleep 0.05
+			done
+			if [ "$second_animation_color" = "$first_animation_color" ]; then
+				echo "UI smoke test: stepping the paused animation did not show its other frame" >&2
+				exit 1
+			fi
 		fi
 		DISPLAY=":$display_number" xdotool key ctrl+c
 		copied_animation_color=''
@@ -5941,7 +6005,7 @@ click_file_dialog_sort() {
 	if [ "$dialog_height" -gt 650 ]; then dialog_height=650; fi
 	if [ "$dialog_height" -lt 260 ]; then dialog_height=260; fi
 	sort_x=$(((dialog_window_width - dialog_width) / 2 + dialog_width - 88))
-	sort_y=$(((dialog_window_height - dialog_height) / 2 + 72))
+	sort_y=$(((dialog_window_height - dialog_height) / 2 + 52))
 	DISPLAY=":$display_number" xdotool mousemove --window "$window_id" "$sort_x" "$sort_y" click 1
 }
 
@@ -6208,7 +6272,7 @@ DISPLAY=":$display_number" xdotool type --delay 30 '0'
 DISPLAY=":$display_number" xdotool key Return
 DISPLAY=":$display_number" xdotool key Down Return
 DISPLAY=":$display_number" xdotool key Tab
-DISPLAY=":$display_number" xdotool key Return
+DISPLAY=":$display_number" xdotool key Down Down Return
 DISPLAY=":$display_number" xdotool key Down Down Return
 DISPLAY=":$display_number" xdotool key ctrl+a
 DISPLAY=":$display_number" xdotool type --delay 30 --clearmodifiers '%f - [%p] - %a'
@@ -6221,6 +6285,7 @@ advanced_config_settings="$VIEWER_TEST_CONFIG_HOME/jpegview-linux/settings.conf"
 wait_for_setting_lines "$advanced_config_settings" \
 	transparency_pattern=white thumbnail_panel_width=128 folder_wrap_around=0 \
 	skip_hidden_images=1 minimum_image_size_kib=0 fit_relative_zoom_mode=1 \
+	ui_font=bitmap ui_font_size=auto \
 	'window_title_pattern=%f - [%p] - %a'
 assert_title_prefix "01-red.ppm" "applying advanced configuration did not return to the viewer"
 assert_title_prefix "01-red.ppm - [1/" "advanced configuration did not apply the reordered title pattern"
@@ -6240,6 +6305,7 @@ if [ "$visual_assertions" -eq 1 ]; then
 		echo "UI smoke test: completed Advanced Apply did not repaint the viewer image ($advanced_center_before/$advanced_center_after)" >&2
 		exit 1
 	fi
+	DISPLAY=":$display_number" xdotool windowactivate --sync "$window_id"
 	DISPLAY=":$display_number" import -window "$window_id" "$temporary/fit-relative-before.png"
 	zoom_capture_width=$(identify -format '%w' "$temporary/fit-relative-before.png")
 	zoom_capture_height=$(identify -format '%h' "$temporary/fit-relative-before.png")
@@ -7238,6 +7304,9 @@ wait_for_setting_lines "$settings" scale_mode=fit_no_enlarge manual_zoom=1 \
 	thumbnail_panel_visible=1 thumbnail_panel_width=240 file_dialog_width=960 \
 	file_dialog_height=685 maximized=1
 wait_for_numeric_setting_range "$settings" file_dialog_preview_ratio 0.34 0.35
+# Keep the following pixel-coordinate checks on the original 12 px bitmap
+# baseline even when the test display reports a higher DPI.
+sed -i 's/^ui_font_size=.*/ui_font_size=12/' "$settings"
 
 launch_viewer
 if [ "$visual_assertions" -eq 1 ]; then
@@ -7304,10 +7373,12 @@ if [ "$visual_assertions" -eq 1 ]; then
 	preview_width=$(awk -F= '$1 == "file_dialog_preview_ratio" { printf "%d", ($2 * 924 + 0.5) }' "$settings")
 	preview_left=$((reopened_dialog_x + 960 - 12 - preview_width))
 	preview_rows=$(((685 - 168) / 26))
+	preview_line_height=13
 	preview_image_width=$((preview_width - 16))
-	preview_image_height=$((preview_rows * 26 - 64))
+	preview_image_height=$((preview_rows * 26 - 2 * (preview_line_height + 12)))
 	preview_pixel_x=$((preview_left + 8 + (preview_image_width - 2) / 2))
-	preview_pixel_y=$((reopened_dialog_y + 112 + 28 + (preview_image_height - 2) / 2))
+	preview_pixel_y=$((reopened_dialog_y + 112 + preview_line_height + 12 +
+		(preview_image_height - 2) / 2))
 	# The existing shell fixture writes textual backslash-octal bytes after its P6 header.
 	expected_preview_pixel='srgb(92,49,48)'
 	preview_pixel=''
@@ -7354,7 +7425,7 @@ if [ "$visual_assertions" -eq 1 ]; then
 	fi
 	help_start_x=$((reopened_dialog_x + 18))
 	help_scan_width=$((960 - 36))
-	help_last_row_y=$((reopened_dialog_y + 685 - 34 + 9))
+	help_last_row_y=$((reopened_dialog_y + 685 - preview_line_height - 8 + 9))
 	help_last_ink_offset=$(convert "$temporary/recent-dialog-preview.png" \
 		-crop "${help_scan_width}x1+${help_start_x}+${help_last_row_y}" +repage txt:- |
 		awk -F '[,:]' '/srgb\(170,170,170\)/ { last = $1 } END { if (last != "") print last }')
@@ -8228,5 +8299,29 @@ EOF
 else
 	echo "UI smoke test: SKIP SVG rendering (build has no librsvg support)"
 fi
+
+# Keep the system-font setting last so the larger choice does not change
+# geometry expectations in the preceding UI scenarios.
+font_settings_config="$temporary/font-settings-config"
+font_settings_state="$temporary/font-settings-state"
+VIEWER_TEST_CONFIG_HOME="$font_settings_config"
+VIEWER_TEST_HOME="$temporary/font-settings-home"
+XDG_STATE_HOME="$font_settings_state"
+export VIEWER_TEST_CONFIG_HOME VIEWER_TEST_HOME XDG_STATE_HOME
+launch_viewer "$temporary/images/01-red.ppm"
+DISPLAY=":$display_number" xdotool mousemove --window "$window_id" 640 400 click 3
+DISPLAY=":$display_number" xdotool key End
+DISPLAY=":$display_number" xdotool key Up Up Up
+DISPLAY=":$display_number" xdotool key Return
+sleep 0.15
+DISPLAY=":$display_number" xdotool key Tab
+DISPLAY=":$display_number" xdotool key Return
+DISPLAY=":$display_number" xdotool key Down
+DISPLAY=":$display_number" xdotool key Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right Right
+DISPLAY=":$display_number" xdotool key ctrl+Return
+font_settings_path="$font_settings_config/jpegview-linux/settings.conf"
+wait_for_setting_lines "$font_settings_path" ui_font=system ui_font_size=24
+assert_title_prefix "01-red.ppm" "applying the system font choice did not return to the viewer"
+stop_viewer
 
 echo "UI smoke tests passed"

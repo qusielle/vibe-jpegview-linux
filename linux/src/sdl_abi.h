@@ -211,8 +211,10 @@ enum : Uint32 {
 };
 
 enum : Uint8 {
+	SDL_WINDOWEVENT_MOVED = 0x04u,
 	SDL_WINDOWEVENT_RESIZED = 0x05u,
 	SDL_WINDOWEVENT_SIZE_CHANGED = 0x06u,
+	SDL_WINDOWEVENT_DISPLAY_CHANGED = 0x12u,
 	SDL_WINDOWEVENT_EXPOSED = 0x03u,
 	SDL_WINDOWEVENT_MAXIMIZED = 0x08u,
 	SDL_WINDOWEVENT_RESTORED = 0x09u,
@@ -275,6 +277,9 @@ void SDL_Quit();
 const char* SDL_GetError();
 void SDL_GetVersion(SDL_version* version);
 SDL_Window* SDL_CreateWindow(const char* title, int x, int y, int w, int h, Uint32 flags);
+int SDL_GetWindowDisplayIndex(SDL_Window* window);
+int SDL_GetDisplayDPI(int displayIndex, float* diagonalDpi, float* horizontalDpi,
+	float* verticalDpi);
 void SDL_DestroyWindow(SDL_Window* window);
 void SDL_ShowWindow(SDL_Window* window);
 void SDL_HideWindow(SDL_Window* window);

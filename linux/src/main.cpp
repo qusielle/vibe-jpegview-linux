@@ -25,6 +25,7 @@
 #include "processing_recipe.h"
 #include "image_session_controller.h"
 #include "settings.h"
+#include "ui_font_settings.h"
 #include "advanced_configuration_model.h"
 #include "sort_mode.h"
 #include "desktop_applications.h"
@@ -74,6 +75,7 @@
 #include "context_menu_renderer.h"
 #include "file_dialog_renderer.h"
 #include "editing_dialog_renderer.h"
+#include "editing_dialog_layout.h"
 #include "renderer_texture_owner.h"
 #include "image_spectrum_worker.h"
 #include "image_document.h"
@@ -360,6 +362,7 @@ public:
 			SDL_Quit();
 			return 1;
 		}
+		RefreshUiFontConfiguration();
 		jpegview_linux::ApplicationIcon applicationIcon;
 		std::string iconError;
 		if (jpegview_linux::DecodeApplicationIcon(applicationIcon, iconError)) {
@@ -1008,6 +1011,38 @@ private:
 		viewport_.LoadScaleMode(settings.scaleMode, settings.manualZoomSet, settings.manualZoom);
 	}
 
+	void RefreshUiFontConfiguration() {
+		double displayDpi = 96.0;
+		if (window_ != nullptr) {
+			const int displayIndex = SDL_GetWindowDisplayIndex(window_);
+			if (displayIndex >= 0) {
+				float diagonalDpi = 0.0f;
+				float horizontalDpi = 0.0f;
+				float verticalDpi = 0.0f;
+				if (SDL_GetDisplayDPI(displayIndex, &diagonalDpi,
+					&horizontalDpi, &verticalDpi) == 0) {
+					if (std::isfinite(diagonalDpi) && diagonalDpi > 0.0f) {
+						displayDpi = diagonalDpi;
+					} else if (std::isfinite(horizontalDpi) && horizontalDpi > 0.0f &&
+						std::isfinite(verticalDpi) && verticalDpi > 0.0f) {
+						displayDpi = (horizontalDpi + verticalDpi) / 2.0;
+					}
+				}
+			}
+		}
+		const jpegview_linux::ViewerSettings& settings = runtimeSettings_.Values();
+		const jpegview_linux::UiFontMode mode = settings.useSystemUiFont ?
+			jpegview_linux::UiFontMode::System : jpegview_linux::UiFontMode::Bitmap;
+		const int pixelSize = jpegview_linux::ResolveUiFontPixelSize(
+			mode, settings.uiFontSizePx, displayDpi);
+		if (!UiFont().Configure(settings.useSystemUiFont, pixelSize)) return;
+		textRenderer_.Clear();
+		imageInfoPaintPlanCache_.Clear();
+		if (fileDialogOpen_) KeepFileDialogSelectionVisible();
+		frameInvalidator_.Mark(jpegview_linux::FrameInvalidationReason::Overlay);
+		frameInvalidator_.Mark(jpegview_linux::FrameInvalidationReason::Dialog);
+	}
+
 	jpegview_linux::ViewerSettings CurrentViewerSettings() const {
 		jpegview_linux::ViewerSettings settings = runtimeSettings_.Values();
 		settings.scaleMode = viewport_.NavigationScaleMode();
@@ -1142,6 +1177,7 @@ private:
 			magnifyingGlass_.Height() != settings.magnifyingGlassHeight ||
 			std::abs(magnifyingGlass_.ZoomLevel() - settings.magnifyingGlassZoomLevel) > 1e-9;
 		runtimeSettings_.Values() = settings;
+		RefreshUiFontConfiguration();
 		viewport_.SetFitRelativeZoomMode(settings.fitRelativeZoomMode);
 		RefreshFitRelativeZoomBase();
 		fileList_.SetWrapAroundFolder(settings.folderWrapAround);
@@ -8128,36 +8164,81 @@ private:
 		const int tabWidth = usableWidth / count;
 		const int remainder = usableWidth % count;
 		const int xOffset = category * tabWidth + std::min(category, remainder);
-		return SDL_Rect{dialog.x + 16 + xOffset, dialog.y + 92,
-			tabWidth + (category < remainder ? 1 : 0), kAdvancedConfigurationCategoryHeight};
+		return SDL_Rect{dialog.x + 16 + xOffset, dialog.y + AdvancedConfigurationCategoryTop(),
+			tabWidth + (category < remainder ? 1 : 0), AdvancedConfigurationCategoryHeight()};
+	}
+
+	int AdvancedConfigurationCategoryTop() const {
+		const int lineHeight = TextLineHeight();
+		const SDL_Rect dialog = AdvancedConfigurationDialogRect();
+		const int titleY = 12;
+		const int locationY = titleY + lineHeight + 7;
+		const int firstHelpY = locationY + lineHeight + 1;
+		const int thirdHelpY = firstHelpY + 2 * lineHeight;
+		const int expandedTop = thirdHelpY + lineHeight + 7;
+		const int expandedMinimum = expandedTop + AdvancedConfigurationCategoryHeight() + 12 +
+			AdvancedConfigurationNormalRowHeight() + AdvancedConfigurationFooterHeight();
+		return dialog.h >= expandedMinimum ? expandedTop : titleY + lineHeight + 8;
+	}
+
+	int AdvancedConfigurationRowHeight() const {
+		return AdvancedConfigurationCompactRows() ?
+			std::max(1, TextLineHeight() + 10) : AdvancedConfigurationNormalRowHeight();
+	}
+
+	int AdvancedConfigurationNormalRowHeight() const {
+		return std::max(kAdvancedConfigurationRowHeight, 2 * TextLineHeight() + 1);
+	}
+
+	bool AdvancedConfigurationCompactRows() const {
+		const SDL_Rect rows = AdvancedConfigurationRowsRect();
+		return rows.h < AdvancedConfigurationNormalRowHeight();
+	}
+
+	int AdvancedConfigurationCategoryHeight() const {
+		return std::max(kAdvancedConfigurationCategoryHeight, TextLineHeight() + 10);
+	}
+
+	int AdvancedConfigurationButtonHeight() const {
+		return std::max(30, TextLineHeight() + 10);
+	}
+
+	int AdvancedConfigurationFooterHeight() const {
+		return 2 * TextLineHeight() + AdvancedConfigurationButtonHeight() + 14;
 	}
 
 	SDL_Rect AdvancedConfigurationRowsRect() const {
 		const SDL_Rect dialog = AdvancedConfigurationDialogRect();
-		return SDL_Rect{dialog.x + 16, dialog.y + 132, dialog.w - 32, dialog.h - 202};
+		const int top = AdvancedConfigurationCategoryTop() +
+			AdvancedConfigurationCategoryHeight() + 12;
+		return SDL_Rect{dialog.x + 16, dialog.y + top, dialog.w - 32,
+			std::max(1, dialog.h - top - AdvancedConfigurationFooterHeight())};
 	}
 
 	SDL_Rect AdvancedConfigurationRowRect(int visibleRow) const {
 		const SDL_Rect rows = AdvancedConfigurationRowsRect();
-		return SDL_Rect{rows.x, rows.y + visibleRow * kAdvancedConfigurationRowHeight,
-			rows.w, kAdvancedConfigurationRowHeight - 1};
+		const int rowHeight = AdvancedConfigurationRowHeight();
+		return SDL_Rect{rows.x, rows.y + visibleRow * rowHeight,
+			rows.w, std::max(0, std::min(rowHeight - 1,
+				rows.h - visibleRow * rowHeight))};
 	}
 
 	int AdvancedConfigurationVisibleRows() const {
-		return std::max(1, AdvancedConfigurationRowsRect().h / kAdvancedConfigurationRowHeight);
+		return std::max(1, AdvancedConfigurationRowsRect().h / AdvancedConfigurationRowHeight());
 	}
 
 	SDL_Rect AdvancedConfigurationButtonRect(bool apply) const {
 		const SDL_Rect dialog = AdvancedConfigurationDialogRect();
-		const int y = dialog.y + dialog.h - 46;
-		return apply ? SDL_Rect{dialog.x + dialog.w - 208, y, 94, 30} :
-			SDL_Rect{dialog.x + dialog.w - 106, y, 90, 30};
+		const int height = AdvancedConfigurationButtonHeight();
+		const int y = dialog.y + dialog.h - height - 16;
+		return apply ? SDL_Rect{dialog.x + dialog.w - 208, y, 94, height} :
+			SDL_Rect{dialog.x + dialog.w - 106, y, 90, height};
 	}
 
 	int AdvancedConfigurationRowAt(int x, int y) const {
 		const SDL_Rect rows = AdvancedConfigurationRowsRect();
 		if (!PointInRect(x, y, rows)) return -1;
-		const int visibleRow = (y - rows.y) / kAdvancedConfigurationRowHeight;
+		const int visibleRow = (y - rows.y) / AdvancedConfigurationRowHeight();
 		if (visibleRow < 0 || visibleRow >= advancedConfiguration_.VisibleRows()) return -1;
 		const int row = static_cast<int>(advancedConfiguration_.Scroll()) + visibleRow;
 		return row < advancedConfiguration_.RowCount() ? row : -1;
@@ -8276,14 +8357,20 @@ private:
 		DrawRect(dialog, 195, 205, 220);
 		DrawText("ADVANCED CONFIGURATION", dialog.x + 16, dialog.y + 12,
 			kUiTextScale, 245, 245, 250);
-		DrawText(ClipText(advancedConfigurationLocation_, dialog.w - 32),
-			dialog.x + 16, dialog.y + 32, kUiTextScale, 175, 185, 200);
-		DrawText(ClipText(jpegview_linux::kWindowTitlePatternHelpLine1, dialog.w - 32),
-			dialog.x + 16, dialog.y + 46, kUiTextScale, 145, 160, 180);
-		DrawText(ClipText(jpegview_linux::kWindowTitlePatternHelpLine2, dialog.w - 32),
-			dialog.x + 16, dialog.y + 59, kUiTextScale, 145, 160, 180);
-		DrawText(ClipText(jpegview_linux::kWindowTitlePatternHelpLine3, dialog.w - 32),
-			dialog.x + 16, dialog.y + 72, kUiTextScale, 145, 160, 180);
+		const int lineHeight = TextLineHeight();
+		const int locationY = 12 + lineHeight + 7;
+		const int firstHelpY = locationY + lineHeight + 1;
+		const bool showInstructions = AdvancedConfigurationCategoryTop() > 12 + lineHeight + 8;
+		if (showInstructions) {
+			DrawText(ClipText(advancedConfigurationLocation_, dialog.w - 32),
+				dialog.x + 16, dialog.y + locationY, kUiTextScale, 175, 185, 200);
+			DrawText(ClipText(jpegview_linux::kWindowTitlePatternHelpLine1, dialog.w - 32),
+				dialog.x + 16, dialog.y + firstHelpY, kUiTextScale, 145, 160, 180);
+			DrawText(ClipText(jpegview_linux::kWindowTitlePatternHelpLine2, dialog.w - 32),
+				dialog.x + 16, dialog.y + firstHelpY + lineHeight, kUiTextScale, 145, 160, 180);
+			DrawText(ClipText(jpegview_linux::kWindowTitlePatternHelpLine3, dialog.w - 32),
+				dialog.x + 16, dialog.y + firstHelpY + 2 * lineHeight, kUiTextScale, 145, 160, 180);
+		}
 		for (int category = 0; category < advancedConfiguration_.CategoryCount(); ++category) {
 			const SDL_Rect tab = AdvancedConfigurationCategoryRect(category);
 			const bool selected = category == advancedConfiguration_.ActiveCategory();
@@ -8311,12 +8398,19 @@ private:
 				selected ? 72 : 28, 255);
 			SDL_RenderFillRect(renderer_, &rowRect);
 			if (selected) DrawRect(rowRect, 92, 135, 175);
-			DrawText(advancedConfiguration_.FieldLabel(row), rowRect.x + 8, rowRect.y + 2,
-				kUiTextScale, 225, 230, 235);
-			DrawText(advancedConfiguration_.FieldKey(row), rowRect.x + 8, rowRect.y + 14,
-				kUiTextScale, 135, 145, 160);
 			SDL_Rect valueRect{rowRect.x + rowRect.w * 2 / 3, rowRect.y + 3,
 				rowRect.w / 3 - 8, rowRect.h - 6};
+			const int labelWidth = std::max(1, valueRect.x - rowRect.x - 20);
+			const bool compactRow = AdvancedConfigurationCompactRows();
+			DrawText(ClipText(advancedConfiguration_.FieldLabel(row), labelWidth),
+				rowRect.x + 8, compactRow ?
+					rowRect.y + (rowRect.h - TextLineHeight()) / 2 : rowRect.y + 2,
+				kUiTextScale, 225, 230, 235);
+			if (!compactRow) {
+				DrawText(ClipText(advancedConfiguration_.FieldKey(row), labelWidth), rowRect.x + 8,
+					rowRect.y + TextLineHeight() + 1,
+					kUiTextScale, 135, 145, 160);
+			}
 			const bool editing = selected && advancedConfiguration_.IsEditing();
 			SDL_SetRenderDrawColor(renderer_, editing ? 48 : 10, editing ? 58 : 14,
 				editing ? 72 : 18, 255);
@@ -8341,9 +8435,10 @@ private:
 		const std::string footer = advancedConfiguration_.Message().empty() ?
 			"Up/Down select  Left/Right adjust  Enter edit/toggle  Tab group  Ctrl+Enter apply  Esc cancel" :
 			advancedConfiguration_.Message();
-		DrawText(ClipText(footer, dialog.w - 232), dialog.x + 16, dialog.y + dialog.h - 38,
-			kUiTextScale, 205, 205, advancedConfiguration_.Message().empty() ? 215 : 140);
 		const SDL_Rect apply = AdvancedConfigurationButtonRect(true);
+		DrawText(ClipText(footer, dialog.w - 232), dialog.x + 16,
+			apply.y - TextLineHeight() - 8,
+			kUiTextScale, 205, 205, advancedConfiguration_.Message().empty() ? 215 : 140);
 		SDL_SetRenderDrawColor(renderer_, 38, 75, 105, 255);
 		SDL_RenderFillRect(renderer_, &apply);
 		DrawRect(apply, 135, 175, 205);
@@ -8365,14 +8460,24 @@ private:
 
 	SDL_Rect AboutPanelRect(int windowWidth, int windowHeight) const {
 		const int width = std::min(620, std::max(360, windowWidth - 40));
-		const int height = 196;
+		const int lineHeight = TextLineHeight();
+		const int closeY = AboutCloseY();
+		const int height = std::max(196, closeY + lineHeight + 16);
 		return SDL_Rect{(windowWidth - width) / 2, (windowHeight - height) / 2, width, height};
+	}
+
+	int AboutLinkY() const {
+		return 16 + 3 * std::max(32, TextLineHeight() + 8);
+	}
+
+	int AboutCloseY() const {
+		return AboutLinkY() + std::max(44, TextLineHeight() + 20);
 	}
 
 	SDL_Rect AboutRepositoryLinkRect(int windowWidth, int windowHeight) const {
 		const SDL_Rect panel = AboutPanelRect(windowWidth, windowHeight);
 		const std::string label = ClipText(kRepositoryUrl, panel.w - 36);
-		return SDL_Rect{panel.x + 18, panel.y + 112,
+		return SDL_Rect{panel.x + 18, panel.y + AboutLinkY(),
 			std::min(panel.w - 36, TextWidth(label, kUiTextScale)), TextLineHeight()};
 	}
 
@@ -9598,35 +9703,89 @@ private:
 		int windowWidth = 0, windowHeight = 0;
 		SDL_GetWindowSize(window_, &windowWidth, &windowHeight);
 		const int width = std::max(320, windowWidth - 16);
-		const int height = 144;
+		const int rowCount = (static_cast<int>(jpegview_linux::LevelControl::Count) + 3) / 4;
+		const int cellTop = PictureLevelCellTop();
+		const int height = std::max(144, cellTop +
+			(rowCount - 1) * PictureLevelRowStep() + PictureLevelCellHeight() + 8);
 		return {std::max(8, (windowWidth - width) / 2), std::max(8, windowHeight - height - 8),
 			width, std::min(height, std::max(1, windowHeight - 16))};
+	}
+
+	int PictureLevelsActionTop() const {
+		return 8 + TextLineHeight() + 8;
+	}
+
+	int PictureLevelsActionHeight() const {
+		return std::max(22, TextLineHeight() + 8);
+	}
+
+	int PictureLevelCellTop() const {
+		return PictureLevelsActionTop() + PictureLevelsActionHeight() + 6;
+	}
+
+	int PictureLevelTrackOffset() const {
+		return std::max(24, TextLineHeight() + 4);
+	}
+
+	int PictureLevelCellHeight() const {
+		return std::max(32, PictureLevelTrackOffset() + 8);
+	}
+
+	int PictureLevelRowStep() const {
+		return PictureLevelCellHeight() + 4;
 	}
 
 	SDL_Rect PictureLevelsActionRect(int action) const {
 		const SDL_Rect panel = PictureLevelsPanelRect();
 		const int gap = 4;
 		const int buttonWidth = (panel.w - 16 - 6 * gap) / 7;
-		return {panel.x + 8 + action * (buttonWidth + gap), panel.y + 5,
-			buttonWidth, 22};
+		return {panel.x + 8 + action * (buttonWidth + gap),
+			panel.y + PictureLevelsActionTop(), buttonWidth, PictureLevelsActionHeight()};
 	}
 
 	SDL_Rect UnsharpMaskDialogRect() const {
 		int windowWidth = 0, windowHeight = 0;
 		SDL_GetWindowSize(window_, &windowWidth, &windowHeight);
 		const int width = std::min(560, std::max(420, windowWidth - 32));
-		const int height = 236;
+		const int height = std::min(std::max(236, UnsharpMaskRequiredHeight()),
+			std::max(1, windowHeight - 32));
 		return {(windowWidth - width) / 2, (windowHeight - height) / 2, width, height};
+	}
+
+	int UnsharpMaskRowHeight() const {
+		return std::max(34, TextLineHeight() + 20);
+	}
+
+	int UnsharpMaskButtonHeight() const {
+		return std::max(28, TextLineHeight() + 10);
+	}
+
+	int UnsharpMaskRequiredHeight() const {
+		const int top = std::max(58, 18 + TextLineHeight() + 10);
+		return top + 2 * UnsharpMaskRowHeight() + UnsharpMaskRowHeight() +
+			UnsharpMaskButtonHeight() + 20;
+	}
+
+	int UnsharpMaskSliderTrackLeft() const {
+		return std::max(156, TextWidth("Threshold", kUiTextScale) +
+			TextWidth("20.00", kUiTextScale) + 20);
 	}
 
 	SDL_Rect UnsharpMaskSliderRect(int index) const {
 		const SDL_Rect dialog = UnsharpMaskDialogRect();
-		return {dialog.x + 20, dialog.y + 58 + index * 40, dialog.w - 40, 34};
+		const int top = std::max(58, 18 + TextLineHeight() + 10);
+		return {dialog.x + 20, dialog.y + top + index * UnsharpMaskRowHeight(),
+			dialog.w - 40, UnsharpMaskRowHeight()};
 	}
 
 	SDL_Rect UnsharpMaskActionRect(bool apply) const {
 		const SDL_Rect dialog = UnsharpMaskDialogRect();
-		return {dialog.x + dialog.w - (apply ? 124 : 244), dialog.y + dialog.h - 42, 108, 28};
+		const int height = UnsharpMaskButtonHeight();
+		const int cancelWidth = std::max(108, TextWidth("Cancel", kUiTextScale) + 20);
+		const int applyWidth = std::max(108, TextWidth("Apply", kUiTextScale) + 20);
+		const int x = apply ? dialog.x + dialog.w - cancelWidth - applyWidth - 12 :
+			dialog.x + dialog.w - cancelWidth;
+		return {x, dialog.y + dialog.h - height - 10, apply ? applyWidth : cancelWidth, height};
 	}
 
 	int UnsharpMaskSliderAt(int x, int y) const {
@@ -9639,7 +9798,7 @@ private:
 	void SetUnsharpMaskValueFromX(int index, int x) {
 		if (index < 0 || index >= 3) return;
 		const SDL_Rect slider = UnsharpMaskSliderRect(index);
-		const int left = slider.x + 156;
+		const int left = slider.x + UnsharpMaskSliderTrackLeft();
 		const int right = slider.x + slider.w - 12;
 		const double maximum = index == 0 ? 5.0 : index == 1 ? 10.0 : 20.0;
 		const double value = std::clamp(static_cast<double>(x - left) / std::max(1, right - left), 0.0, 1.0) * maximum;
@@ -9743,7 +9902,7 @@ private:
 			std::ostringstream value;
 			value << std::fixed << std::setprecision(2) << values[index];
 			slider.value = value.str();
-			const int left = slider.rect.x + 156;
+			const int left = slider.rect.x + UnsharpMaskSliderTrackLeft();
 			const int right = slider.rect.x + slider.rect.w - 12;
 			slider.knobX = left + static_cast<int>(std::lround(
 				values[index] / maxima[index] * (right - left)));
@@ -9763,8 +9922,9 @@ private:
 		const int cellWidth = (panel.w - 16 - (columns - 1) * gap) / columns;
 		const int row = static_cast<int>(index / columns);
 		const int column = static_cast<int>(index % columns);
-		return {panel.x + 8 + column * (cellWidth + gap), panel.y + 31 + row * 34,
-			cellWidth, 32};
+		return {panel.x + 8 + column * (cellWidth + gap),
+			panel.y + PictureLevelCellTop() + row * PictureLevelRowStep(),
+			cellWidth, PictureLevelCellHeight()};
 	}
 
 	int PictureLevelSliderAt(int x, int y) const {
@@ -9970,7 +10130,8 @@ private:
 			SDL_SetRenderDrawColor(renderer_, base, base + 8, base + 16, 240);
 			SDL_RenderFillRect(renderer_, &button);
 			DrawRect(button, 105, 125, 145);
-			DrawText(ClipText(labels[action], button.w - 8), button.x + 4, button.y + 6,
+			DrawText(ClipText(labels[action], button.w - 8), button.x + 4,
+				button.y + (button.h - TextLineHeight()) / 2,
 				kUiTextScale, disabled ? 105 : 225, disabled ? 110 : 230, disabled ? 115 : 235);
 		}
 		for (std::size_t index = 0; index < static_cast<std::size_t>(jpegview_linux::LevelControl::Count); ++index) {
@@ -9993,7 +10154,7 @@ private:
 				disabled ? 100 : 195, disabled ? 105 : 205, disabled ? 110 : 215);
 			const int trackLeft = cell.x + 7;
 			const int trackRight = std::max(trackLeft + 1, cell.x + cell.w - 7);
-			const int trackY = cell.y + 24;
+			const int trackY = cell.y + PictureLevelTrackOffset();
 			DrawLine(trackLeft, trackY, trackRight, trackY, disabled ? 65 : 90, disabled ? 70 : 100, disabled ? 75 : 110);
 			const int knobX = trackLeft + static_cast<int>(std::lround(PictureLevelSliderPosition(control) * (trackRight - trackLeft)));
 			SDL_Rect knob{knobX - 3, trackY - 4, 7, 9};
@@ -10860,7 +11021,42 @@ private:
 	SDL_Rect BatchCopyListRect() const {
 		const SDL_Rect dialog = BatchCopyRect();
 		const int listWidth = std::max(400, dialog.w * 3 / 5);
-		return SDL_Rect{dialog.x + 14, dialog.y + 64, listWidth, dialog.h - 136};
+		const int top = BatchCopyListTopOffset();
+		return SDL_Rect{dialog.x + 14, dialog.y + top, listWidth,
+			std::max(1, dialog.h - top - BatchCopyButtonHeight() - 24)};
+	}
+
+	int BatchCopyListTopOffset() const {
+		return std::max(64, 14 + 2 * TextLineHeight() + 12);
+	}
+
+	int BatchCopyHeaderHeight() const {
+		return std::max(22, TextLineHeight() + 10);
+	}
+
+	int BatchCopyRowHeight() const {
+		return std::max(24, TextLineHeight() + 6);
+	}
+
+	int BatchCopyButtonHeight() const {
+		return std::max(30, TextLineHeight() + 10);
+	}
+
+	int BatchCopyPlaceholderHeadingY() const {
+		return BatchCopyRect().y + std::max(68, 14 + 2 * TextLineHeight() + 14);
+	}
+
+	int BatchCopyPlaceholderHelpY() const {
+		return BatchCopyPlaceholderHeadingY() + TextLineHeight() + 6;
+	}
+
+	int BatchCopyPlaceholderHelpStep() const {
+		return std::max(18, TextLineHeight() + 4);
+	}
+
+	int BatchCopyPatternLabelY() const {
+		const int expanded = BatchCopyPlaceholderHelpY() + 6 * BatchCopyPlaceholderHelpStep() + 8;
+		return std::max(BatchCopyRect().y + 216, expanded);
 	}
 
 	int BatchCopyRightX() const {
@@ -10874,15 +11070,16 @@ private:
 	}
 
 	SDL_Rect BatchCopyPatternRect() const {
-		const SDL_Rect dialog = BatchCopyRect();
-		return SDL_Rect{BatchCopyRightX(), dialog.y + 236, BatchCopyRightWidth(), 30};
+		const int patternTop = BatchCopyPatternLabelY() + TextLineHeight() + 6;
+		return SDL_Rect{BatchCopyRightX(), patternTop, BatchCopyRightWidth(),
+			std::max(30, TextLineHeight() + 10)};
 	}
 
 	SDL_Rect BatchCopyButtonRect(int button) const {
 		const SDL_Rect dialog = BatchCopyRect();
 		const SDL_Rect list = BatchCopyListRect();
-		const int y = dialog.y + dialog.h - 54;
-		const int height = 30;
+		const int height = BatchCopyButtonHeight();
+		const int y = dialog.y + dialog.h - height - 12;
 		switch (button) {
 		case kBatchSelectAll: return SDL_Rect{list.x, y, 100, height};
 		case kBatchSelectNone: return SDL_Rect{list.x + 108, y, 108, height};
@@ -10897,7 +11094,7 @@ private:
 	int BatchCopyEntryAt(int x, int y) const {
 		const SDL_Rect list = BatchCopyListRect();
 		if (!PointInRect(x, y, list)) return -1;
-		const int row = (y - list.y - 22) / 24;
+		const int row = (y - list.y - BatchCopyHeaderHeight()) / BatchCopyRowHeight();
 		if (row < 0) return -1;
 		const int item = static_cast<int>(batchCopyDialog_.Scroll()) + row;
 		return item >= 0 && item < static_cast<int>(batchCopyDialog_.Items().size()) ? item : -1;
@@ -10912,7 +11109,7 @@ private:
 
 	int BatchCopyVisibleRows() const {
 		const SDL_Rect list = BatchCopyListRect();
-		return std::max(1, (list.h - 22) / 24);
+		return std::max(1, (list.h - BatchCopyHeaderHeight()) / BatchCopyRowHeight());
 	}
 
 	std::vector<BatchCopyItem> CollectBatchCopyEntries() const {
@@ -11095,6 +11292,16 @@ private:
 		if (!paint.visible) return;
 		paint.dialog = BatchCopyRect();
 		paint.list = BatchCopyListRect();
+		paint.headerHeight = BatchCopyHeaderHeight();
+		paint.rowHeight = BatchCopyRowHeight();
+		paint.sourceColumnX = std::max(42, TextWidth("[X]", kUiTextScale) + 18);
+		paint.dateColumnX = std::max(paint.sourceColumnX + 132, paint.list.w * 3 / 8);
+		paint.destinationColumnX = std::max(paint.dateColumnX + 78, paint.list.w * 17 / 30);
+		paint.placeholderHeadingY = BatchCopyPlaceholderHeadingY();
+		paint.placeholderHelpY = BatchCopyPlaceholderHelpY();
+		paint.placeholderHelpStep = BatchCopyPlaceholderHelpStep();
+		paint.messageY = paint.dialog.y + paint.dialog.h - BatchCopyButtonHeight() -
+			TextLineHeight() - 20;
 		paint.rightX = BatchCopyRightX();
 		paint.rightWidth = BatchCopyRightWidth();
 		paint.pattern = BatchCopyPatternRect();
@@ -11113,9 +11320,11 @@ private:
 			const std::string destination = item.destinationText.empty() ? "-" :
 				std::string(item.copy ? ">> " : "") + InfoText(item.destinationText);
 			paint.rows.push_back({item.selected, itemIndex == batchCopyDialog_.Cursor(),
-				ClipText(InfoText(item.source.filename().string()), 190),
-				ClipText(jpegview_linux::FormatBatchDate(item.modificationTime), 125),
-				ClipText(destination, paint.list.w - 390), item.copy});
+				ClipText(InfoText(item.source.filename().string()),
+					paint.dateColumnX - paint.sourceColumnX - 8),
+				ClipText(jpegview_linux::FormatBatchDate(item.modificationTime),
+					paint.destinationColumnX - paint.dateColumnX - 8),
+				ClipText(destination, paint.list.w - paint.destinationColumnX - 8), item.copy});
 		}
 		const int buttonIds[] = {kBatchSelectAll, kBatchSelectNone, kBatchPreview,
 			kBatchSavePattern, kBatchRename, kBatchClose};
@@ -11134,26 +11343,83 @@ private:
 		int windowHeight = 0;
 		SDL_GetWindowSize(window_, &windowWidth, &windowHeight);
 		const int width = std::min(520, std::max(360, windowWidth - 32));
-		const int height = std::min(310, std::max(270, windowHeight - 32));
+		const int height = std::min(std::max(310, FreeRotationRequiredHeight()),
+			std::max(1, windowHeight - 32));
 		return {std::max(0, (windowWidth - width) / 2),
 			std::max(0, (windowHeight - height) / 2), width, height};
 	}
 
+	int FreeRotationAngleY() const {
+		return std::max(52, 14 + TextLineHeight() + 8);
+	}
+
+	int FreeRotationSliderY() const {
+		return std::max(78, FreeRotationAngleY() + TextLineHeight() + 8);
+	}
+
+	int FreeRotationToggleHeight() const {
+		return std::max(26, TextLineHeight() + 8);
+	}
+
+	int FreeRotationToggleStep() const {
+		return FreeRotationToggleHeight() + 6;
+	}
+
+	int FreeRotationToggleTop() const {
+		return FreeRotationSliderY() + 22 + std::max(3, TextLineHeight() - 25);
+	}
+
+	int FreeRotationButtonHeight() const {
+		return std::max(30, TextLineHeight() + 10);
+	}
+
+	int FreeRotationRequiredHeight() const {
+		const int togglesEnd = FreeRotationToggleTop() +
+			2 * FreeRotationToggleStep() + FreeRotationToggleHeight();
+		return togglesEnd + 2 * TextLineHeight() + FreeRotationButtonHeight() + 32;
+	}
+
+	bool FreeRotationCompact() const {
+		return FreeRotationDialogRect().h < FreeRotationRequiredHeight();
+	}
+
+	bool FreeRotationVeryCompact() const {
+		return FreeRotationDialogRect().h < 2 * TextLineHeight() + 136;
+	}
+
 	SDL_Rect FreeRotationAngleSliderRect() const {
 		const SDL_Rect dialog = FreeRotationDialogRect();
-		return {dialog.x + 18, dialog.y + 78, dialog.w - 36, 22};
+		const int sliderY = FreeRotationVeryCompact() ? 8 : FreeRotationCompact() ?
+			22 + 2 * TextLineHeight() + 4 : FreeRotationSliderY();
+		return {dialog.x + 18, dialog.y + sliderY, dialog.w - 36, 22};
 	}
 
 	SDL_Rect FreeRotationToggleRect(int index) const {
 		const SDL_Rect dialog = FreeRotationDialogRect();
-		return {dialog.x + 18, dialog.y + 103 + index * 28, dialog.w - 36, 26};
+		if (FreeRotationVeryCompact() || FreeRotationCompact()) {
+			const SDL_Rect slider = FreeRotationAngleSliderRect();
+			const int toggleHeight = FreeRotationToggleHeight();
+			const int top = FreeRotationVeryCompact() ? 8 + 22 + 6 :
+				slider.y - dialog.y + slider.h + 8;
+			const int margin = 18;
+			const int gap = 6;
+			const int width = std::max(0, (dialog.w - 2 * margin - 2 * gap) / 3);
+			return {dialog.x + margin + index * (width + gap), dialog.y + top,
+				width, toggleHeight};
+		}
+		return {dialog.x + 18, dialog.y + FreeRotationToggleTop() + index * FreeRotationToggleStep(),
+			dialog.w - 36, FreeRotationToggleHeight()};
 	}
 
 	SDL_Rect FreeRotationButtonRect(int button) const {
 		const SDL_Rect dialog = FreeRotationDialogRect();
-		const int y = dialog.y + dialog.h - 43;
-		if (button == 0) return {dialog.x + dialog.w - 198, y, 86, 30};
-		if (button == 1) return {dialog.x + dialog.w - 102, y, 86, 30};
+		const int height = FreeRotationButtonHeight();
+		const int y = dialog.y + dialog.h - height - 10;
+		const int applyWidth = std::max(86, TextWidth("APPLY", kUiTextScale) + 20);
+		const int cancelWidth = std::max(86, TextWidth("CANCEL", kUiTextScale) + 20);
+		if (button == 0) return {dialog.x + dialog.w - cancelWidth - applyWidth - 12,
+			y, applyWidth, height};
+		if (button == 1) return {dialog.x + dialog.w - cancelWidth, y, cancelWidth, height};
 		return {};
 	}
 
@@ -11418,6 +11684,8 @@ private:
 		paint.visible = true;
 		paint.applying = freeRotationDialog_.IsApplying();
 		paint.dialog = FreeRotationDialogRect();
+		paint.compact = FreeRotationCompact();
+		paint.veryCompact = FreeRotationVeryCompact();
 		paint.angleSlider = FreeRotationAngleSliderRect();
 		const double angle = freeRotationDialog_.Parameters().clockwiseDegrees;
 		std::ostringstream angleText;
@@ -11428,13 +11696,15 @@ private:
 			(angle + 180.0) / 360.0 * paint.angleSlider.w));
 		const char* labels[] = {"Auto-crop uncovered corners (A)",
 			"Preserve source aspect ratio (P)", "Show alignment grid (G)"};
+		const char* compactLabels[] = {"Crop (A)", "Aspect (P)", "Grid (G)"};
 		const bool checked[] = {freeRotationDialog_.Parameters().autoCrop,
 			freeRotationDialog_.Parameters().preserveAspectRatio,
 			freeRotationDialog_.Parameters().showGrid};
 		for (int index = 0; index < 3; ++index) {
 			const SDL_Rect rect = FreeRotationToggleRect(index);
 			paint.toggles[static_cast<std::size_t>(index)] = {
-				rect, labels[index], checked[index], !paint.applying};
+				rect, paint.compact ? compactLabels[index] : labels[index],
+				checked[index], !paint.applying};
 		}
 		const SDL_Rect apply = FreeRotationButtonRect(0);
 		const SDL_Rect cancel = FreeRotationButtonRect(1);
@@ -11450,7 +11720,7 @@ private:
 		int windowHeight = 0;
 		SDL_GetWindowSize(window_, &windowWidth, &windowHeight);
 		return jpegview_linux::BuildPerspectiveCorrectionDialogLayout(
-			windowWidth, windowHeight);
+			windowWidth, windowHeight, TextLineHeight());
 	}
 
 	SDL_Rect PerspectiveCorrectionDialogRect() const {
@@ -11828,24 +12098,26 @@ private:
 		editingDialogRenderer_.Render(paint);
 	}
 
-	SDL_Rect ResizeDialogRect() const {
+	jpegview_linux::ResizeDialogLayout CurrentResizeDialogLayout() const {
 		int windowWidth = 0;
 		int windowHeight = 0;
 		SDL_GetWindowSize(window_, &windowWidth, &windowHeight);
-		const int width = std::min(620, std::max(470, windowWidth - 40));
-		const int height = std::min(360, std::max(320, windowHeight - 40));
-		return SDL_Rect{(windowWidth - width) / 2, (windowHeight - height) / 2, width, height};
+		return jpegview_linux::BuildResizeDialogLayout(windowWidth, windowHeight,
+			TextLineHeight(), std::max(86, TextWidth("APPLY", kUiTextScale) + 20),
+			std::max(86, TextWidth("CANCEL", kUiTextScale) + 20),
+			TextWidth("PIXELS", kUiTextScale), TextWidth("%", kUiTextScale));
+	}
+
+	SDL_Rect ResizeDialogRect() const {
+		return CurrentResizeDialogLayout().dialog;
 	}
 
 	SDL_Rect ResizeFieldRect(int field) const {
-		const SDL_Rect dialog = ResizeDialogRect();
-		const int width = field == kResizePercent ? 110 : 220;
-		return SDL_Rect{dialog.x + 190, dialog.y + 70 + field * 42, width, 28};
+		return CurrentResizeDialogLayout().fields[static_cast<std::size_t>(field)];
 	}
 
 	SDL_Rect ResizePercentSliderRect() const {
-		const SDL_Rect dialog = ResizeDialogRect();
-		return SDL_Rect{dialog.x + 320, dialog.y + 70, dialog.w - 340, 28};
+		return CurrentResizeDialogLayout().percentSlider;
 	}
 
 	void SetResizePercentSliderValue(int percent) {
@@ -11870,10 +12142,9 @@ private:
 	}
 
 	SDL_Rect ResizeButtonRect(int button) const {
-		const SDL_Rect dialog = ResizeDialogRect();
-		const int y = dialog.y + dialog.h - 48;
-		if (button == kResizeApply) return SDL_Rect{dialog.x + dialog.w - 198, y, 86, 30};
-		if (button == kResizeCancel) return SDL_Rect{dialog.x + dialog.w - 102, y, 86, 30};
+		const auto layout = CurrentResizeDialogLayout();
+		if (button == kResizeApply) return layout.buttons[0];
+		if (button == kResizeCancel) return layout.buttons[1];
 		return SDL_Rect{};
 	}
 
@@ -12015,7 +12286,10 @@ private:
 		jpegview_linux::ResizeDialogPaint paint;
 		paint.visible = resizeDialog_.IsOpen();
 		if (!paint.visible) return;
-		paint.dialog = ResizeDialogRect();
+		const jpegview_linux::ResizeDialogLayout layout = CurrentResizeDialogLayout();
+		paint.dialog = layout.dialog;
+		paint.compact = layout.compact;
+		paint.footerY = layout.footerY;
 		paint.originalSize = std::to_string(resizeDialog_.Model().OriginalWidth()) + "X" +
 			std::to_string(resizeDialog_.Model().OriginalHeight());
 		paint.message = ClipText(resizeDialog_.Message(), paint.dialog.w - 40);
@@ -12056,31 +12330,113 @@ private:
 		editingDialogRenderer_.Render(paint);
 	}
 
+	int CropSizeFieldTop() const {
+		return std::max(62, 16 + TextLineHeight() + 4);
+	}
+
+	int CropSizeFieldHeight() const {
+		return std::max(30, TextLineHeight() + 10);
+	}
+
+	int CropSizeFieldStep() const {
+		return std::max(42, TextLineHeight() + 10);
+	}
+
+	int CropSizeValueX() const {
+		return std::max(130, TextWidth("HEIGHT", kUiTextScale) + 24);
+	}
+
+	int CropSizeUnitTop() const {
+		return CropSizeFieldTop() + CropSizeFieldStep() + CropSizeFieldHeight() + 10;
+	}
+
+	int CropSizeUnitHeight() const {
+		return std::max(30, TextLineHeight() + 10);
+	}
+
+	bool CropSizeUnitsStacked() const {
+		int windowWidth = 0;
+		int windowHeight = 0;
+		SDL_GetWindowSize(window_, &windowWidth, &windowHeight);
+		const int width = std::min(460, std::max(360, windowWidth - 40));
+		const int largestLabel = std::max(TextWidth("Screen px", kUiTextScale),
+			TextWidth("Image px", kUiTextScale));
+		const int unitWidth = (width - 40 - 12) / 2;
+		return largestLabel > unitWidth;
+	}
+
+	int CropSizeUnitsBlockHeight() const {
+		return CropSizeUnitsStacked() ? 2 * (CropSizeUnitHeight() + 6) - 6 :
+			CropSizeUnitHeight();
+	}
+
+	int CropSizeHelpY() const {
+		return CropSizeUnitTop() + CropSizeUnitsBlockHeight() + 10;
+	}
+
+	int CropSizeMessageY() const {
+		return CropSizeHelpY() + TextLineHeight() + 4;
+	}
+
+	int CropSizeCompactFooterY() const {
+		const SDL_Rect dialog = CropSizeDialogRect();
+		const SDL_Rect button = CropSizeButtonRect(kCropSizeApply);
+		const SDL_Rect screenUnits = CropSizeUnitRect(true);
+		const SDL_Rect imageUnits = CropSizeUnitRect(false);
+		const int unitsBottom = std::max(screenUnits.y + screenUnits.h,
+			imageUnits.y + imageUnits.h);
+		return jpegview_linux::DialogFooterYBelowContent(dialog.y + dialog.h,
+			button.y, unitsBottom, TextLineHeight());
+	}
+
+	int CropSizeButtonHeight() const {
+		return std::max(30, TextLineHeight() + 10);
+	}
+
+	int CropSizeRequiredHeight() const {
+		return CropSizeMessageY() + TextLineHeight() + CropSizeButtonHeight() + 22;
+	}
+
 	SDL_Rect CropSizeDialogRect() const {
 		int windowWidth = 0;
 		int windowHeight = 0;
 		SDL_GetWindowSize(window_, &windowWidth, &windowHeight);
 		const int width = std::min(460, std::max(360, windowWidth - 40));
-		const int height = 290;
+		const int height = std::min(std::max(290, CropSizeRequiredHeight()),
+			std::max(1, windowHeight - 32));
 		return SDL_Rect{(windowWidth - width) / 2, (windowHeight - height) / 2, width, height};
 	}
 
 	SDL_Rect CropSizeFieldRect(int field) const {
 		const SDL_Rect dialog = CropSizeDialogRect();
-		return SDL_Rect{dialog.x + 190, dialog.y + 68 + field * 42, 190, 30};
+		const int valueX = CropSizeValueX();
+		return SDL_Rect{dialog.x + valueX, dialog.y + CropSizeFieldTop() + field * CropSizeFieldStep(),
+			std::max(1, dialog.w - valueX - 20), CropSizeFieldHeight()};
 	}
 
 	SDL_Rect CropSizeUnitRect(bool screenPixels) const {
 		const SDL_Rect dialog = CropSizeDialogRect();
-		return screenPixels ? SDL_Rect{dialog.x + 20, dialog.y + 164, 185, 30} :
-			SDL_Rect{dialog.x + 218, dialog.y + 164, 185, 30};
+		const int unit = screenPixels ? 0 : 1;
+		const int height = CropSizeUnitHeight();
+		if (CropSizeUnitsStacked()) {
+			return {dialog.x + 20, dialog.y + CropSizeUnitTop() + unit * (height + 6),
+				dialog.w - 40, height};
+		}
+		const int gap = 12;
+		const int width = (dialog.w - 40 - gap) / 2;
+		return {dialog.x + 20 + unit * (width + gap), dialog.y + CropSizeUnitTop(), width, height};
 	}
 
 	SDL_Rect CropSizeButtonRect(int button) const {
 		const SDL_Rect dialog = CropSizeDialogRect();
-		const int y = dialog.y + dialog.h - 48;
-		if (button == kCropSizeApply) return SDL_Rect{dialog.x + dialog.w - 198, y, 86, 30};
-		if (button == kCropSizeCancel) return SDL_Rect{dialog.x + dialog.w - 102, y, 86, 30};
+		const int height = CropSizeButtonHeight();
+		const int y = dialog.y + dialog.h - height - 10;
+		const int applyWidth = std::max(86, TextWidth("APPLY", kUiTextScale) + 20);
+		const int cancelWidth = std::max(86, TextWidth("CANCEL", kUiTextScale) + 20);
+		if (button == kCropSizeApply) return SDL_Rect{dialog.x + dialog.w - cancelWidth - applyWidth - 12,
+			y, applyWidth, height};
+		if (button == kCropSizeCancel) return SDL_Rect{dialog.x + dialog.w - cancelWidth, y,
+			cancelWidth, height};
 		return {};
 	}
 
@@ -12119,6 +12475,11 @@ private:
 		paint.visible = cropSizeDialog_.IsOpen();
 		if (!paint.visible) return;
 		paint.dialog = CropSizeDialogRect();
+		paint.compact = paint.dialog.h < CropSizeRequiredHeight();
+		paint.helpY = paint.compact ? -1 : paint.dialog.y + CropSizeHelpY();
+		paint.messageY = paint.compact ?
+			CropSizeCompactFooterY() :
+			paint.dialog.y + CropSizeMessageY();
 		paint.message = ClipText(cropSizeDialog_.Message(), paint.dialog.w - 40);
 		const char* labels[] = {"WIDTH", "HEIGHT"};
 		const std::string values[] = {cropSizeDialog_.WidthText(),
@@ -12203,14 +12564,43 @@ private:
 		int windowHeight = 0;
 		SDL_GetWindowSize(window_, &windowWidth, &windowHeight);
 		const int width = std::min(460, std::max(320, windowWidth - 32));
-		const int height = 190;
+		const int lineHeight = TextLineHeight();
+		const int inputY = GoToImageNumberInputY();
+		const int inputHeight = GoToImageNumberInputHeight();
+		const int buttonHeight = GoToImageNumberButtonHeight();
+		const int height = inputY + inputHeight + 6 + lineHeight + 8 + buttonHeight + 12;
 		return {(windowWidth - width) / 2, (windowHeight - height) / 2, width, height};
+	}
+
+	int GoToImageNumberInstructionY() const {
+		return 14 + TextLineHeight() + 8;
+	}
+
+	int GoToImageNumberInputY() const {
+		return GoToImageNumberInstructionY() + TextLineHeight() + 8;
+	}
+
+	int GoToImageNumberInputHeight() const {
+		return std::max(34, TextLineHeight() + 10);
+	}
+
+	int GoToImageNumberMessageY() const {
+		return GoToImageNumberInputY() + GoToImageNumberInputHeight() + 6;
+	}
+
+	int GoToImageNumberButtonHeight() const {
+		return std::max(30, TextLineHeight() + 10);
 	}
 
 	SDL_Rect GoToImageNumberButtonRect(bool go) const {
 		const SDL_Rect dialog = GoToImageNumberDialogRect();
-		return {dialog.x + dialog.w - (go ? 196 : 104), dialog.y + dialog.h - 48,
-			84, 30};
+		const int height = GoToImageNumberButtonHeight();
+		const int cancelWidth = std::max(84, TextWidth("Cancel", kUiTextScale) + 20);
+		const int goWidth = std::max(84, TextWidth("Go", kUiTextScale) + 20);
+		const int width = go ? goWidth : cancelWidth;
+		const int right = dialog.x + dialog.w - 16;
+		const int x = go ? right - cancelWidth - 10 - goWidth : right - cancelWidth;
+		return {x, dialog.y + dialog.h - height - 12, width, height};
 	}
 
 	void OpenGoToImageNumberDialog() {
@@ -12304,10 +12694,11 @@ private:
 		DrawRect(dialog, 160, 190, 225);
 		DrawText("GO TO IMAGE NUMBER", dialog.x + 18, dialog.y + 14,
 			kUiTextScale, 255, 255, 255);
-		DrawText("Enter a position from 1 to " +
-			std::to_string(goToImageNumberDialog_.ImageCount()), dialog.x + 18,
-			dialog.y + 48, kUiTextScale, 210, 220, 240);
-		const SDL_Rect input{dialog.x + 18, dialog.y + 78, dialog.w - 36, 34};
+		DrawText(ClipText("Enter a position from 1 to " +
+			std::to_string(goToImageNumberDialog_.ImageCount()), dialog.w - 36), dialog.x + 18,
+			dialog.y + GoToImageNumberInstructionY(), kUiTextScale, 210, 220, 240);
+		const SDL_Rect input{dialog.x + 18, dialog.y + GoToImageNumberInputY(),
+			dialog.w - 36, GoToImageNumberInputHeight()};
 		SDL_SetRenderDrawColor(renderer_, 24, 27, 32, 255);
 		SDL_RenderFillRect(renderer_, &input);
 		DrawRect(input, 115, 155, 205);
@@ -12316,7 +12707,8 @@ private:
 			kUiTextScale, 245, 245, 245);
 		if (!goToImageNumberDialog_.Message().empty()) {
 			DrawText(ClipText(goToImageNumberDialog_.Message(), dialog.w - 36),
-				dialog.x + 18, dialog.y + 120, kUiTextScale, 255, 145, 135);
+				dialog.x + 18, dialog.y + GoToImageNumberMessageY(),
+				kUiTextScale, 255, 145, 135);
 		}
 		const SDL_Rect go = GoToImageNumberButtonRect(true);
 		SDL_SetRenderDrawColor(renderer_, 38, 75, 105, 255);
@@ -12336,10 +12728,11 @@ private:
 		int windowWidth = 0;
 		int windowHeight = 0;
 		SDL_GetWindowSize(window_, &windowWidth, &windowHeight);
+		const int minimumHeight = FileDialogMinimumHeight();
 		const int maximumWidth = std::max(kFileDialogMinimumWidth, windowWidth - 40);
-		const int maximumHeight = std::max(kFileDialogMinimumHeight, windowHeight - 40);
+		const int maximumHeight = std::max(minimumHeight, windowHeight - 40);
 		const int width = std::clamp(runtimeSettings_.Values().fileDialogWidth, kFileDialogMinimumWidth, maximumWidth);
-		const int height = std::clamp(runtimeSettings_.Values().fileDialogHeight, kFileDialogMinimumHeight, maximumHeight);
+		const int height = std::clamp(runtimeSettings_.Values().fileDialogHeight, minimumHeight, maximumHeight);
 		const int x = std::clamp(fileDialogX_, 0, std::max(0, windowWidth - width));
 		const int y = std::clamp(fileDialogY_, 0, std::max(0, windowHeight - height));
 		return SDL_Rect{x, y, width, height};
@@ -12355,8 +12748,50 @@ private:
 		fileDialogDragMode_ = FileDialogDragMode::None;
 	}
 
+	jpegview_linux::FileDialogLayoutMetrics CurrentFileDialogLayoutMetrics() const {
+		return jpegview_linux::CalculateFileDialogLayoutMetrics(
+			TextLineHeight(), kFileDialogMinimumHeight);
+	}
+
+	int FileDialogLocationOffset() const {
+		return CurrentFileDialogLayoutMetrics().locationOffset;
+	}
+
+	int FileDialogFieldTitleOffset() const {
+		return CurrentFileDialogLayoutMetrics().fieldTitleOffset;
+	}
+
+	int FileDialogInputTopOffset() const {
+		return CurrentFileDialogLayoutMetrics().inputTopOffset;
+	}
+
+	int FileDialogListTopOffset() const {
+		return CurrentFileDialogLayoutMetrics().listTopOffset;
+	}
+
+	int FileDialogMinimumHeight() const {
+		return CurrentFileDialogLayoutMetrics().minimumHeight;
+	}
+
 	int FileDialogListTop() const {
-		return FileDialogRect().y + 112;
+		return FileDialogRect().y + FileDialogListTopOffset();
+	}
+
+	int FileDialogLocationY() const {
+		return FileDialogRect().y + FileDialogLocationOffset();
+	}
+
+	int FileDialogFieldTitleY() const {
+		return FileDialogRect().y + FileDialogFieldTitleOffset();
+	}
+
+	int FileDialogHeaderActionTopOffset() const {
+		// Keep sort/remove in the location row, above the filter title and input.
+		return CurrentFileDialogLayoutMetrics().headerActionTopOffset;
+	}
+
+	int FileDialogFooterHeight() const {
+		return CurrentFileDialogLayoutMetrics().footerHeight;
 	}
 
 	bool FileDialogCanRemoveRecent() const {
@@ -12365,28 +12800,49 @@ private:
 
 	SDL_Rect FileDialogRemoveRecentButtonRect() const {
 		const SDL_Rect dialog = FileDialogRect();
-		return SDL_Rect{dialog.x + dialog.w - 90, dialog.y + 40, 72, 24};
+		const int height = std::max(24, TextLineHeight() + 8);
+		const int width = std::max(96, TextWidth("Remove", kUiTextScale) + 16);
+		return SDL_Rect{dialog.x + dialog.w - width - 16,
+			dialog.y + FileDialogHeaderActionTopOffset(),
+			width, height};
 	}
 
 	SDL_Rect FileDialogTabRect(FileDialogTab tab) const {
 		const SDL_Rect dialog = FileDialogRect();
-		const int width = tab == FileDialogTab::Browse ? 62 : 70;
-		const int x = dialog.x + dialog.w - (tab == FileDialogTab::Browse ? 150 : 82);
-		return SDL_Rect{x, dialog.y + 8, width, 28};
+		const int browseWidth = std::max(62, TextWidth("Browse", kUiTextScale) + 16);
+		const int recentsWidth = std::max(70, TextWidth("Recents", kUiTextScale) + 16);
+		const int recentsX = dialog.x + dialog.w - 12 - recentsWidth;
+		const int width = tab == FileDialogTab::Browse ? browseWidth : recentsWidth;
+		const int x = tab == FileDialogTab::Browse ? recentsX - 8 - browseWidth : recentsX;
+		return SDL_Rect{x, dialog.y + CurrentFileDialogLayoutMetrics().tabTopOffset,
+			width, CurrentFileDialogLayoutMetrics().tabHeight};
 	}
 
 	int FileDialogVisibleRows() const {
-		return std::max(1, (FileDialogRect().h - 168) / 26);
+		const SDL_Rect dialog = FileDialogRect();
+		const int listHeight = dialog.h - (FileDialogListTop() - dialog.y) -
+			FileDialogFooterHeight() - 18;
+		return std::max(1, listHeight / FileDialogRowHeight());
+	}
+
+	int FileDialogRowHeight() const {
+		return CurrentFileDialogLayoutMetrics().rowHeight;
 	}
 
 	SDL_Rect FileDialogInputRect() const {
 		const SDL_Rect dialog = FileDialogRect();
-		return SDL_Rect{dialog.x + 12, dialog.y + 86, dialog.w - 24, 28};
+		return SDL_Rect{dialog.x + 12, dialog.y + FileDialogInputTopOffset(),
+			dialog.w - 24, CurrentFileDialogLayoutMetrics().inputHeight};
 	}
 
 	SDL_Rect FileDialogSortRect() const {
 		const SDL_Rect dialog = FileDialogRect();
-		return SDL_Rect{dialog.x + dialog.w - 158, dialog.y + 61, 140, 23};
+		const int height = std::max(24, TextLineHeight() + 8);
+		const std::string sortLabel = fileDialogModel_.SortMode() ==
+			jpegview_linux::FileDialogSortMode::Name ? "Sort: Name" : "Sort: Mod.date";
+		const int width = std::max(140, TextWidth(sortLabel, kUiTextScale) + 16);
+		return SDL_Rect{dialog.x + dialog.w - width - 12,
+			dialog.y + FileDialogHeaderActionTopOffset(), width, height};
 	}
 
 	bool FileDialogHasPreviewColumn() const {
@@ -12404,7 +12860,7 @@ private:
 			FileDialogPreviewWidth() + kFileDialogDividerWidth : 0;
 		const int width = dialog.w - 24 - previewWidth;
 		return SDL_Rect{dialog.x + 12, FileDialogListTop(), width,
-			FileDialogVisibleRows() * 26};
+			FileDialogVisibleRows() * FileDialogRowHeight()};
 	}
 
 	SDL_Rect FileDialogListContentRect() const {
@@ -12454,13 +12910,19 @@ private:
 		const SDL_Rect dialog = FileDialogRect();
 		const int width = FileDialogPreviewWidth();
 		return SDL_Rect{dialog.x + dialog.w - 12 - width, FileDialogListTop(), width,
-			FileDialogVisibleRows() * 26};
+			FileDialogVisibleRows() * FileDialogRowHeight()};
+	}
+
+	jpegview_linux::FileDialogPreviewSize FileDialogPreviewSizeForPane(
+		const SDL_Rect& previewRect) const {
+		return jpegview_linux::FileDialogPreviewImageSize(previewRect.w, previewRect.h,
+			2 * (TextLineHeight() + 12));
 	}
 
 	SDL_Rect FileDialogPreviewImageRect(const SDL_Rect& previewRect) const {
 		const jpegview_linux::FileDialogPreviewSize imageSize =
-			jpegview_linux::FileDialogPreviewImageSize(previewRect.w, previewRect.h);
-		return SDL_Rect{previewRect.x + 8, previewRect.y + 28,
+			FileDialogPreviewSizeForPane(previewRect);
+		return SDL_Rect{previewRect.x + 8, previewRect.y + TextLineHeight() + 12,
 			imageSize.width, imageSize.height};
 	}
 
@@ -12489,7 +12951,7 @@ private:
 			runtimeSettings_.Values().fileDialogWidth = std::clamp(fileDialogDragStartRect_.w + x - fileDialogDragStartX_,
 				std::min(kFileDialogMinimumWidth, availableWidth), availableWidth);
 			runtimeSettings_.Values().fileDialogHeight = std::clamp(fileDialogDragStartRect_.h + y - fileDialogDragStartY_,
-				std::min(kFileDialogMinimumHeight, availableHeight), availableHeight);
+				std::min(FileDialogMinimumHeight(), availableHeight), availableHeight);
 			fileDialogX_ = fileDialogDragStartRect_.x;
 			fileDialogY_ = fileDialogDragStartRect_.y;
 			KeepFileDialogSelectionVisible();
@@ -12607,7 +13069,7 @@ private:
 
 		const SDL_Rect previewRect = FileDialogPreviewRect();
 		const jpegview_linux::FileDialogPreviewSize previewSize =
-			jpegview_linux::FileDialogPreviewImageSize(previewRect.w, previewRect.h);
+			FileDialogPreviewSizeForPane(previewRect);
 		jpegview_linux::FileDialogModel& model = ActiveFileDialogModel();
 		const FileDialogEntry* selected = model.SelectedEntry();
 		std::string contentKey;
@@ -13316,7 +13778,7 @@ private:
 	int FileDialogItemAt(int x, int y) const {
 		const SDL_Rect contentRect = FileDialogListContentRect();
 		if (!PointInRect(x, y, contentRect)) return -1;
-		const int row = (y - contentRect.y) / 26;
+		const int row = (y - contentRect.y) / FileDialogRowHeight();
 		const jpegview_linux::FileDialogModel& model = ActiveFileDialogModel();
 		const int item = model.Scroll() + row;
 		return item >= 0 && item < static_cast<int>(model.Entries().size()) ? item : -1;
@@ -13540,12 +14002,16 @@ private:
 		snapshot.visible = fileDialogOpen_;
 		if (!snapshot.visible) return snapshot;
 		snapshot.dialog = FileDialogRect();
+		snapshot.titleY = snapshot.dialog.y + 14;
+		snapshot.locationY = FileDialogLocationY();
+		snapshot.fieldTitleY = FileDialogFieldTitleY();
 		snapshot.removeRecentButton = FileDialogRemoveRecentButtonRect();
 		snapshot.browseTab = FileDialogTabRect(FileDialogTab::Browse);
 		snapshot.recentsTab = FileDialogTabRect(FileDialogTab::Recents);
 		snapshot.sortButton = FileDialogSortRect();
 		snapshot.input = FileDialogInputRect();
 		snapshot.list = FileDialogListRect();
+		snapshot.rowHeight = FileDialogRowHeight();
 		snapshot.listContent = FileDialogListContentRect();
 		snapshot.scrollbarTrack = FileDialogScrollbarRect();
 		snapshot.scrollbarThumb = FileDialogScrollbarThumbRect();
@@ -13573,6 +14039,16 @@ private:
 		snapshot.fieldTitle = fileDialogSave_ ? "File name" :
 			(fileDialogParameterRestore_ ? "Backup filter" :
 			(fileDialogProcessingRecipeImport_ ? "Recipe filter" : "Filter"));
+		int locationRight = snapshot.dialog.x + snapshot.dialog.w - 18;
+		if (snapshot.showRemoveRecent) {
+			locationRight = std::min(locationRight, snapshot.removeRecentButton.x - 8);
+		}
+		if (snapshot.showSort) {
+			locationRight = std::min(locationRight, snapshot.sortButton.x - 8);
+		}
+		snapshot.location = ClipText(snapshot.location,
+			std::max(1, locationRight - (snapshot.dialog.x + 18)));
+		snapshot.fieldTitle = ClipText(snapshot.fieldTitle, snapshot.dialog.w - 36);
 		const jpegview_linux::FileDialogModel& model = ActiveFileDialogModel();
 		const std::string& inputText = fileDialogSave_ ? fileDialogFilename_ : model.Filter();
 		snapshot.inputText = ClipInputText(inputText, snapshot.input.w - 20);
@@ -13592,6 +14068,8 @@ private:
 			snapshot.shortcutHint =
 				"Type: Filter   Ctrl+Tab: Tabs   Up/Down: Move   PgUp/Dn: Page   Enter: Open   Ctrl+Return: Folder   Backspace: Filter/parent   Esc: Cancel";
 		}
+		snapshot.message = ClipText(snapshot.message, snapshot.dialog.w - 36);
+		snapshot.shortcutHint = ClipText(snapshot.shortcutHint, snapshot.dialog.w - 36);
 		const int visibleRows = FileDialogVisibleRows();
 		const auto entries = model.Entries();
 		for (int rowIndex = 0; rowIndex < visibleRows; ++rowIndex) {
@@ -13660,7 +14138,8 @@ private:
 				snapshot.preview.filenameX = footerX;
 				snapshot.preview.dimensionsX = footerX + footerLayout.detailsOffsetX +
 					footerLayout.detailsWidth - TextWidth(snapshot.preview.dimensions, kUiTextScale);
-				snapshot.preview.footerY = snapshot.preview.pane.y + snapshot.preview.pane.h - 19;
+				snapshot.preview.footerY = snapshot.preview.pane.y + snapshot.preview.pane.h -
+					TextLineHeight() - 8;
 			}
 		}
 		return snapshot;
@@ -13679,7 +14158,13 @@ private:
 		const SDL_Rect shade{0, 0, windowWidth, windowHeight};
 		SDL_RenderFillRect(renderer_, &shade);
 		const int width = std::min(480, std::max(320, windowWidth - 32));
-		const int height = 178;
+		const int lineHeight = TextLineHeight();
+		const int inputHeight = std::max(30, lineHeight + 10);
+		const int filenameY = 12 + lineHeight + 6;
+		const int inputY = filenameY + lineHeight + 8;
+		const int statusY = inputY + inputHeight + 8;
+		const int noteY = statusY + lineHeight + 8;
+		const int height = std::max(178, noteY + lineHeight + 12);
 		const SDL_Rect panel{(windowWidth - width) / 2, (windowHeight - height) / 2,
 			width, height};
 		SDL_SetRenderDrawColor(renderer_, 18, 20, 24, 250);
@@ -13689,24 +14174,25 @@ private:
 			255, 225, 160);
 		const fs::path archive(archivePasswordDialogTarget_);
 		DrawText(ClipText(archive.filename().string(), width - 32), panel.x + 16,
-			panel.y + 38, kUiTextScale, 210, 215, 220);
-		const SDL_Rect input{panel.x + 16, panel.y + 64, panel.w - 32, 30};
+			panel.y + filenameY, kUiTextScale, 210, 215, 220);
+		const SDL_Rect input{panel.x + 16, panel.y + inputY, panel.w - 32, inputHeight};
 		SDL_SetRenderDrawColor(renderer_, 30, 32, 36, 255);
 		SDL_RenderFillRect(renderer_, &input);
 		DrawRect(input, 100, 120, 145);
 		const std::string masked = archivePasswordDialog_.DisplayText();
-		DrawText(ClipText(masked, input.w - 16), input.x + 8, input.y + 8,
+		DrawText(ClipText(masked, input.w - 16), input.x + 8,
+			input.y + (input.h - lineHeight) / 2,
 			kUiTextScale, 240, 240, 240);
 		const std::string status = archivePasswordValidationPending_ ?
 			"Checking password...  (Esc cancels)" :
 			(archivePasswordDialog_.Error().empty() ?
 				"Enter: Unlock    Esc: Cancel" : archivePasswordDialog_.Error());
-		DrawText(ClipText(status, width - 32), panel.x + 16, panel.y + 111,
+		DrawText(ClipText(status, width - 32), panel.x + 16, panel.y + statusY,
 			kUiTextScale, archivePasswordDialog_.Error().empty() ? 175 : 245,
 			archivePasswordDialog_.Error().empty() ? 185 : 150,
 			archivePasswordDialog_.Error().empty() ? 200 : 130);
-		DrawText("Password is kept only until the app closes", panel.x + 16,
-			panel.y + 145, kUiTextScale, 145, 150, 160);
+		DrawText(ClipText("Password is kept only until the app closes", panel.w - 32), panel.x + 16,
+			panel.y + noteY, kUiTextScale, 145, 150, 160);
 	}
 
 	void ClearTextTextureCache() { textRenderer_.Clear(); }
@@ -14962,21 +15448,32 @@ private:
 		const bool moveToTrash = confirmationCommand_ == IDM_MOVE_TO_RECYCLE_BIN ||
 			confirmationCommand_ == IDM_MOVE_TO_RECYCLE_BIN_CONFIRM ||
 			confirmationCommand_ == IDM_MOVE_TO_RECYCLE_BIN_CONFIRM_PERMANENT_DELETE;
+		const int lineHeight = TextLineHeight();
 		const int width = std::min(760, std::max(360, windowWidth - 40));
-		const int height = moveToTrash ? 180 : 136;
+		const int titleY = 14;
+		const int messageY = std::max(42, titleY + lineHeight + 12);
+		const int previewY = std::max(64, messageY + lineHeight + 6);
+		const int filenameY = moveToTrash ? previewY + 6 :
+			std::max(68, messageY + lineHeight + 12);
+		const int detailY = filenameY + lineHeight + 10;
+		const int hintY = moveToTrash ? std::max(154, detailY + lineHeight + 12) :
+			std::max(104, filenameY + lineHeight + 12);
+		const int height = std::max(moveToTrash ? 180 : 136,
+			hintY + lineHeight + 12);
 		const SDL_Rect panel{(windowWidth - width) / 2, (windowHeight - height) / 2, width, height};
 		SDL_SetRenderDrawColor(renderer_, 8, 8, 8, 220);
 		SDL_RenderFillRect(renderer_, &panel);
 		DrawRect(panel, 220, 170, 110);
-		DrawText("CONFIRM ACTION", panel.x + 18, panel.y + 14, kUiTextScale, 255, 220, 150);
-		DrawText(confirmationMessage_, panel.x + 18, panel.y + 42, kUiTextScale);
+		DrawText("CONFIRM ACTION", panel.x + 18, panel.y + titleY, kUiTextScale, 255, 220, 150);
+		DrawText(ClipText(confirmationMessage_, width - 36), panel.x + 18,
+			panel.y + messageY, kUiTextScale);
 		const std::string filename = confirmationCommand_ == kConfirmRestoreParameterDb ?
 			ClipText(InfoText(pendingParameterDbRestoreSource_), width - 36) :
 			(fileList_.Empty() ? std::string() :
 				ClipText(InfoText(fileList_.Current().filename().string()), width - 36));
 		if (moveToTrash) {
 			const ConfirmationPreview preview = AvailableConfirmationPreview();
-			const SDL_Rect previewBox{panel.x + 18, panel.y + 64, 112, 72};
+			const SDL_Rect previewBox{panel.x + 18, panel.y + previewY, 112, 72};
 			SDL_SetRenderDrawColor(renderer_, 15, 15, 15, 255);
 			SDL_RenderFillRect(renderer_, &previewBox);
 			if (preview.texture != nullptr && preview.width > 0 && preview.height > 0) {
@@ -14992,16 +15489,17 @@ private:
 					150, 150, 150);
 			}
 			DrawRect(previewBox, 90, 90, 90);
-			DrawText(ClipText(filename, width - 166), panel.x + 142, panel.y + 70,
+			DrawText(ClipText(filename, width - 166), panel.x + 142, panel.y + filenameY,
 				kUiTextScale, 235, 235, 235);
-			DrawText("Selected image", panel.x + 142, panel.y + 94,
+			DrawText("Selected image", panel.x + 142, panel.y + detailY,
 				kUiTextScale, 165, 165, 165);
 			DrawText("ENTER or SPACE: YES     ESC: CANCEL", panel.x + 18,
-				panel.y + height - 26, kUiTextScale, 180, 180, 180);
+				panel.y + hintY, kUiTextScale, 180, 180, 180);
 		} else {
-			DrawText(filename, panel.x + 18, panel.y + 68, kUiTextScale, 220, 220, 220);
+			DrawText(ClipText(filename, width - 36), panel.x + 18, panel.y + filenameY,
+				kUiTextScale, 220, 220, 220);
 			DrawText("ENTER or SPACE: YES     ESC: CANCEL", panel.x + 18,
-				panel.y + 104, kUiTextScale, 180, 180, 180);
+				panel.y + hintY, kUiTextScale, 180, 180, 180);
 		}
 	}
 
@@ -15045,16 +15543,19 @@ private:
 		SDL_SetRenderDrawColor(renderer_, 8, 8, 8, 220);
 		SDL_RenderFillRect(renderer_, &panel);
 		DrawRect(panel, 160, 190, 225);
+		const int lineStep = std::max(32, TextLineHeight() + 8);
 		DrawText("JPEGVIEW LINUX", panel.x + 18, panel.y + 16, kUiTextScale, 255, 255, 255);
-		DrawText("A PORT OF JPEGVIEW FOR LINUX", panel.x + 18, panel.y + 48, kUiTextScale, 210, 225, 250);
+		DrawText("A PORT OF JPEGVIEW FOR LINUX", panel.x + 18,
+			panel.y + 16 + lineStep, kUiTextScale, 210, 225, 250);
 		DrawText(std::string("VERSION ") + JPEGVIEW_APP_VERSION,
-			panel.x + 18, panel.y + 80, kUiTextScale, 210, 225, 250);
+			panel.x + 18, panel.y + 16 + 2 * lineStep, kUiTextScale, 210, 225, 250);
 		const SDL_Rect link = AboutRepositoryLinkRect(windowWidth, windowHeight);
 		const std::string linkLabel = ClipText(kRepositoryUrl, panel.w - 36);
 		DrawText(linkLabel, link.x, link.y, kUiTextScale, 125, 185, 255);
 		if (link.w > 0) DrawLine(link.x, link.y + link.h - 2, link.x + link.w - 1,
 			link.y + link.h - 2, 125, 185, 255);
-		DrawText("PRESS ESC TO CLOSE", panel.x + 18, panel.y + 156, kUiTextScale, 180, 180, 180);
+		DrawText("PRESS ESC TO CLOSE", panel.x + 18, panel.y + AboutCloseY(),
+			kUiTextScale, 180, 180, 180);
 	}
 
 	void RenderHelp() {
@@ -15063,7 +15564,10 @@ private:
 		int windowHeight = 0;
 		SDL_GetWindowSize(window_, &windowWidth, &windowHeight);
 		const int width = std::min(940, std::max(480, windowWidth - 40));
-		const int height = std::min(390, std::max(320, windowHeight - 40));
+		const int lineHeight = std::max(22, TextLineHeight());
+		const int contentHeight = 46 + 11 * lineHeight + 12 + lineHeight + 16;
+		const int height = std::min(std::max(390, contentHeight),
+			std::max(1, windowHeight - 40));
 		const SDL_Rect panel{(windowWidth - width) / 2, (windowHeight - height) / 2, width, height};
 		SDL_SetRenderDrawColor(renderer_, 8, 8, 8, 235);
 		SDL_RenderFillRect(renderer_, &panel);
@@ -15087,10 +15591,12 @@ private:
 			"Dialogs: Ctrl+Tab switches Browse/Recents; type to filter; arrows/pages select; wheel scrolls; drag to resize"};
 		for (std::size_t index = 0; index < lines.size(); ++index) {
 			DrawText(ClipText(lines[index], width - 36), panel.x + 18,
-				panel.y + 46 + static_cast<int>(index) * 22, kUiTextScale, 220, 225, 235);
+				panel.y + 46 + static_cast<int>(index) * lineHeight,
+				kUiTextScale, 220, 225, 235);
 		}
 		DrawText("Right-click: compact; Shift+right: full; Menu: compact; Esc/F1 closes",
-			panel.x + 18, panel.y + height - 32, kUiTextScale, 180, 190, 205);
+			panel.x + 18, panel.y + height - 12 - TextLineHeight(),
+			kUiTextScale, 180, 190, 205);
 	}
 
 	void RenderImageTransition(const SDL_Rect& destination, const SDL_Rect& imageArea, SDL_Texture* currentTexture) {
@@ -15239,6 +15745,13 @@ private:
 			auto& diagnostics = jpegview_linux::PerfDiagnostics::Instance();
 			jpegview_linux::PerfScopedTimer eventTimer(diagnostics,
 				jpegview_linux::PerfMetric::EventHandling, event.type);
+			if (event.type == SDL_WINDOWEVENT &&
+				(event.window.event == SDL_WINDOWEVENT_MOVED ||
+					event.window.event == SDL_WINDOWEVENT_RESIZED ||
+					event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED ||
+					event.window.event == SDL_WINDOWEVENT_DISPLAY_CHANGED)) {
+				RefreshUiFontConfiguration();
+			}
 			if (diagnostics.Enabled()) {
 				switch (event.type) {
 				case SDL_KEYDOWN:

@@ -1,5 +1,7 @@
 #include "advanced_configuration_model.h"
 
+#include "ui_font_settings.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -17,6 +19,7 @@ constexpr double kPreviewRatioStep = 0.025;
 constexpr double kMagnifyingGlassZoomStep = 0.025;
 
 constexpr const char* kTransparencyChoices[] = {"Black", "White", "Checkerboard"};
+constexpr const char* kUiFontModeChoices[] = {"Terminus bitmap", "System font"};
 
 AdvancedConfigurationField BooleanField(const char* key, const char* label) {
 	return {key, label, AdvancedConfigurationFieldKind::Boolean};
@@ -59,6 +62,10 @@ const std::vector<AdvancedConfigurationField>& FieldsFor(int category) {
 			1.0, 100.0, 0.5, 1, "fps"),
 	};
 	static const std::vector<AdvancedConfigurationField> appearance = {
+		ChoiceField("ui_font", "UI font", kUiFontModeChoices,
+			sizeof(kUiFontModeChoices) / sizeof(kUiFontModeChoices[0])),
+		ChoiceField("ui_font_size", "UI font size", kUiFontModeChoices,
+			sizeof(kUiFontModeChoices) / sizeof(kUiFontModeChoices[0])),
 		ChoiceField("transparency_pattern", "Transparent image background",
 			kTransparencyChoices, sizeof(kTransparencyChoices) / sizeof(kTransparencyChoices[0])),
 		BooleanField("show_histogram", "Show histogram"),
@@ -254,6 +261,11 @@ void SetNumericValue(ViewerSettings& settings, const AdvancedConfigurationField&
 }
 
 int ChoiceIndex(const ViewerSettings& settings, const AdvancedConfigurationField& field) {
+	if (IsKey(field, "ui_font")) return settings.useSystemUiFont ? 1 : 0;
+	if (IsKey(field, "ui_font_size")) {
+		return UiFontSizeChoiceIndex(settings.useSystemUiFont ? UiFontMode::System : UiFontMode::Bitmap,
+			settings.uiFontSizePx);
+	}
 	if (!IsKey(field, "transparency_pattern")) return 0;
 	switch (settings.transparencyPattern) {
 	case TransparencyPattern::Black: return 0;
@@ -264,6 +276,15 @@ int ChoiceIndex(const ViewerSettings& settings, const AdvancedConfigurationField
 }
 
 void SetChoiceIndex(ViewerSettings& settings, const AdvancedConfigurationField& field, int index) {
+	if (IsKey(field, "ui_font")) {
+		settings.useSystemUiFont = index != 0;
+		return;
+	}
+	if (IsKey(field, "ui_font_size")) {
+		settings.uiFontSizePx = UiFontSizeChoiceValue(settings.useSystemUiFont ?
+			UiFontMode::System : UiFontMode::Bitmap, index);
+		return;
+	}
 	if (!IsKey(field, "transparency_pattern")) return;
 	switch (index) {
 	case 1: settings.transparencyPattern = TransparencyPattern::White; break;
@@ -390,6 +411,7 @@ void EraseLastUtf8CodePoint(std::string& text) {
 void AdvancedConfigurationModel::Open(const ViewerSettings& settings) {
 	draft_ = settings;
 	NormalizeDraft();
+	RebuildUiFontSizeField();
 	activeCategory_ = static_cast<int>(AdvancedConfigurationCategory::Behavior);
 	selectedRow_ = 0;
 	scroll_ = 0;
@@ -446,6 +468,10 @@ int AdvancedConfigurationModel::RowCount() const {
 const AdvancedConfigurationField* AdvancedConfigurationModel::FieldAt(int row) const {
 	const std::vector<AdvancedConfigurationField>& fields = FieldsFor(activeCategory_);
 	if (row < 0 || row >= static_cast<int>(fields.size())) return nullptr;
+	if (activeCategory_ == static_cast<int>(AdvancedConfigurationCategory::Appearance) &&
+		IsKey(fields[static_cast<std::size_t>(row)], "ui_font_size")) {
+		return &uiFontSizeField_;
+	}
 	return &fields[static_cast<std::size_t>(row)];
 }
 
@@ -538,6 +564,10 @@ bool AdvancedConfigurationModel::AdjustSelected(int direction) {
 		index = (index + direction % count) % count;
 		if (index < 0) index += count;
 		SetChoiceIndex(draft_, *field, index);
+		if (IsKey(*field, "ui_font")) {
+			NormalizeDraft();
+			RebuildUiFontSizeField();
+		}
 		return true;
 	}
 	if (field->kind != AdvancedConfigurationFieldKind::Integer &&
@@ -683,6 +713,8 @@ void AdvancedConfigurationModel::NormalizeDraft() {
 		draft_.customSlideshowIntervalSeconds, 3.0, 0.1, 3600.0);
 	draft_.customMovieFramesPerSecond = clampFinite(
 		draft_.customMovieFramesPerSecond, 25.0, 1.0, 100.0);
+	draft_.uiFontSizePx = NormalizeUiFontSize(draft_.useSystemUiFont ?
+		UiFontMode::System : UiFontMode::Bitmap, draft_.uiFontSizePx);
 	draft_.userCropAspectWidth = std::clamp(draft_.userCropAspectWidth,
 		kMinimumFixedCropDimension, kMaximumFixedCropDimension);
 	draft_.userCropAspectHeight = std::clamp(draft_.userCropAspectHeight,
@@ -705,6 +737,19 @@ void AdvancedConfigurationModel::NormalizeDraft() {
 		draft_.transparencyPattern != TransparencyPattern::Checkerboard) {
 		draft_.transparencyPattern = TransparencyPattern::Black;
 	}
+}
+
+void AdvancedConfigurationModel::RebuildUiFontSizeField() {
+	const UiFontMode mode = draft_.useSystemUiFont ? UiFontMode::System : UiFontMode::Bitmap;
+	const std::vector<UiFontSizeChoice>& choices = UiFontSizeChoices(mode);
+	uiFontSizeChoiceLabels_.clear();
+	uiFontSizeChoiceLabels_.reserve(choices.size());
+	for (const UiFontSizeChoice& choice : choices) {
+		uiFontSizeChoiceLabels_.push_back(choice.label.c_str());
+	}
+	uiFontSizeField_ = {"ui_font_size", "UI font size", AdvancedConfigurationFieldKind::Choice,
+		0.0, static_cast<double>(uiFontSizeChoiceLabels_.size() - 1), 1.0, 0, "",
+		uiFontSizeChoiceLabels_.data(), uiFontSizeChoiceLabels_.size()};
 }
 
 void AdvancedConfigurationModel::EnsureScroll() {

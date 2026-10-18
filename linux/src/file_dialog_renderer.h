@@ -54,6 +54,10 @@ struct FileDialogRenderSnapshot {
 	SDL_Rect scrollbarThumb{};
 	SDL_Rect divider{};
 	SDL_Rect resizeHandle{};
+	int rowHeight = 26;
+	int titleY = 14;
+	int locationY = 42;
+	int fieldTitleY = 68;
 	bool visible = false;
 	bool showTabs = false;
 	bool recentTab = false;

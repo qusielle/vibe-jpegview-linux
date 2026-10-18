@@ -736,6 +736,9 @@ should normally be added to one of these focused modules and covered by the matc
   narrow renderer/font services. The editing adapter renders free-rotation controls from a paint
   snapshot; Viewer still owns the dialog and decides when to draw. The adapters own renderer-facing
   helpers and do not become alternate state owners.
+- `editing_dialog_layout`: pure resize-dialog geometry. It keeps the ordinary single-column layout
+  at normal sizes and reflows fields into two columns when a large configured font and short window
+  would otherwise put editable fields underneath the action buttons.
 - `image_info_model`: stable image-position, dimensions, date, and file-size presentation, plus
   validation and single-pass expansion for the configurable window-title pattern. It caches title
   and information-line formatting by the relevant source, catalog, metadata, and display state, and
@@ -755,9 +758,13 @@ should normally be added to one of these focused modules and covered by the matc
 - `system_font` and `bitmap_font`: desktop-font discovery, UTF-8 shaping, measurement, rasterization,
   and exact embedded-glyph ink bounds for crisp renderer overlays such as menu mnemonics. The
   size-indexed atlas contains each real monochrome Terminus bitmap strike as a separate array, so
-  glyph offsets remain bounded and no scaled outline glyphs are introduced. The SDL adapter creates
-  printable-ASCII bitmap-font textures with nearest-neighbor sampling while keeping best-quality
-  sampling for image textures, preventing filtering from adding pixels to blank glyph cells.
+  glyph offsets remain bounded and no scaled outline glyphs are introduced. `ui_font_settings`
+  resolves automatic pixel sizes from SDL display DPI and exposes only real strikes in bitmap mode;
+  system mode uses Pango for ASCII and Unicode at the selected pixel size. Viewer refreshes this
+  configuration on startup and display moves, while `TextRenderer` drops cached font textures when
+  its configuration revision changes. The SDL adapter creates printable-ASCII bitmap-font textures
+  with nearest-neighbor sampling while keeping best-quality sampling for image textures, preventing
+  filtering from adding pixels to blank glyph cells.
 - `app_icon`: extraction of the application icon embedded from the upstream ICO resource.
 - `batch_copy`: pattern expansion, previews, and pure dialog focus/selection/scroll transitions.
 - `desktop_applications`: non-UI discovery and planning for Open with commands.
@@ -1137,6 +1144,9 @@ The Recents dialog delegates row removal and restoration to `recent_files`, pres
 per-parent MRU order. Viewer owns the transient LIFO undo stack and clears it when the dialog closes;
 Delete and the Remove button are active only in Recents, while Ctrl+Z is handled only by the open
 file dialog. Removing a row does not erase its separate per-image viewport or display-mode snapshots.
+Font-aware file-dialog offsets, row and footer heights, tab placement, and minimum height are calculated
+by `file_dialog_model`; the renderer and model tests use the same metrics so larger UI fonts cannot
+drift between paint geometry and window sizing.
 
 Double-page behavior is modeled by `double_page_model` and adapted by Viewer. The active FileList
 entry remains the navigation anchor; a visible partner is a separate page texture prepared through

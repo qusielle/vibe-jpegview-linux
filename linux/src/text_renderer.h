@@ -1,5 +1,6 @@
 #pragma once
 
+#include "bitmap_font.h"
 #include "renderer_thread_resource.h"
 #include "sdl_abi.h"
 
@@ -24,8 +25,10 @@ public:
 	TextRenderer& operator=(const TextRenderer&) = delete;
 
 	void SetRenderer(SDL_Renderer* renderer);
-	void SetFont(SystemFont& font) noexcept { font_ = &font; }
+	void SetFont(SystemFont& font) noexcept;
 	void Clear();
+	bool UsesBitmapFont(const std::string& text) const;
+	BitmapGlyphInkBounds GlyphInkBounds(unsigned char character) const;
 	int TextWidth(const std::string& text, int scale) const;
 	int LineHeight(int scale) const;
 	void Draw(const std::string& text, int x, int y, int scale,
@@ -57,6 +60,7 @@ private:
 	SystemFont* font_ = nullptr;
 	std::unordered_map<std::string, CacheEntry> cache_;
 	std::uint64_t useCounter_ = 0;
+	std::uint64_t cachedFontRevision_ = 0;
 };
 
 } // namespace jpegview_linux

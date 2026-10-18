@@ -121,7 +121,7 @@ CORE_CPP_SOURCES := \
 	$(ARCHIVE_SOURCE_SOURCES) src/cache_policy.cpp \
 	src/archive_password_dialog_model.cpp src/crop_selection_model.cpp \
 	src/crop_size_dialog_model.cpp src/go_to_image_number_model.cpp \
-	src/pixel_color_sampler.cpp \
+	src/editing_dialog_layout.cpp src/pixel_color_sampler.cpp \
 	src/gps_map_action.cpp \
 	src/zoom_navigator_model.cpp \
 	src/magnifying_glass_model.cpp src/advanced_configuration_model.cpp \
@@ -141,7 +141,7 @@ CORE_CPP_SOURCES := \
 	src/viewer_chrome.cpp src/thumbnail_panel_model.cpp src/thumbnail_repository.cpp \
 	src/thumbnail_resampler.cpp src/image_info_model.cpp \
 	src/spectrum_model.cpp src/file_dialog_model.cpp \
-	src/playback_scheduler.cpp src/system_font.cpp src/bitmap_font.cpp
+	src/playback_scheduler.cpp src/system_font.cpp src/bitmap_font.cpp src/ui_font_settings.cpp
 SDL_ADAPTER_CPP_SOURCES := \
 	src/text_renderer.cpp src/chrome_renderer.cpp \
 	src/context_menu_renderer.cpp src/file_dialog_renderer.cpp \

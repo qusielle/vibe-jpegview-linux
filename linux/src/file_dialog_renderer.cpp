@@ -10,7 +10,7 @@ namespace jpegview_linux {
 namespace {
 
 constexpr int kTextScale = 1;
-constexpr int kRowHeight = 26;
+constexpr int kDefaultRowHeight = 26;
 
 std::size_t NextUtf8Boundary(const std::string& value, std::size_t position) {
 	if (position >= value.size()) return value.size();
@@ -101,7 +101,8 @@ void FileDialogRendererAdapter::DrawPreview(const FileDialogPreviewPaint& previe
 		const int textWidth = textRenderer_.TextWidth(preview.message, kTextScale);
 		textRenderer_.Draw(ClipText(preview.message, preview.imageArea.w - 12),
 			preview.imageArea.x + std::max(6, (preview.imageArea.w - textWidth) / 2),
-			preview.imageArea.y + std::max(0, (preview.imageArea.h - 12) / 2),
+			preview.imageArea.y + std::max(0,
+				(preview.imageArea.h - textRenderer_.LineHeight(kTextScale)) / 2),
 			kTextScale, 165, 165, 165);
 	}
 	if (!preview.filename.empty()) {
@@ -118,7 +119,11 @@ void FileDialogRendererAdapter::Render(const FileDialogRenderSnapshot& snapshot)
 	if (!snapshot.visible || renderer_ == nullptr) return;
 	Fill(snapshot.dialog, 12, 12, 12, 220);
 	chromeRenderer_.DrawRect(snapshot.dialog, 190, 190, 190);
-	textRenderer_.Draw(snapshot.title, snapshot.dialog.x + 18, snapshot.dialog.y + 14, kTextScale);
+	const int lineHeight = textRenderer_.LineHeight(kTextScale);
+	const int titleWidth = snapshot.showTabs ?
+		snapshot.browseTab.x - snapshot.dialog.x - 26 : snapshot.dialog.w - 36;
+	textRenderer_.Draw(ClipText(snapshot.title, titleWidth), snapshot.dialog.x + 18,
+		snapshot.titleY, kTextScale);
 	if (snapshot.showTabs) {
 		for (const bool recent : {false, true}) {
 			const SDL_Rect& rect = recent ? snapshot.recentsTab : snapshot.browseTab;
@@ -129,12 +134,12 @@ void FileDialogRendererAdapter::Render(const FileDialogRenderSnapshot& snapshot)
 			const std::string label = recent ? "Recents" : "Browse";
 			const int labelX = rect.x + std::max(4,
 				(rect.w - textRenderer_.TextWidth(label, kTextScale)) / 2);
-			textRenderer_.Draw(label, labelX, rect.y + 7, kTextScale,
+			textRenderer_.Draw(label, labelX, rect.y + (rect.h - lineHeight) / 2, kTextScale,
 				active ? 235 : 175, active ? 240 : 185, active ? 250 : 195);
 		}
 	}
 	textRenderer_.Draw(snapshot.location, snapshot.dialog.x + 18,
-		snapshot.dialog.y + 42, kTextScale, 170, 170, 170);
+		snapshot.locationY, kTextScale, 170, 170, 170);
 	if (snapshot.showRemoveRecent) {
 		const bool enabled = snapshot.recentSelectionAvailable;
 		const bool hovered = enabled && snapshot.removeRecentHovered;
@@ -145,34 +150,39 @@ void FileDialogRendererAdapter::Render(const FileDialogRenderSnapshot& snapshot)
 			enabled ? 135 : 65, enabled ? 155 : 65);
 		const int labelX = snapshot.removeRecentButton.x +
 			(snapshot.removeRecentButton.w - textRenderer_.TextWidth("Remove", kTextScale)) / 2;
-		textRenderer_.Draw("Remove", labelX, snapshot.removeRecentButton.y + 7,
+		textRenderer_.Draw("Remove", labelX, snapshot.removeRecentButton.y +
+			(snapshot.removeRecentButton.h - lineHeight) / 2,
 			kTextScale, enabled ? 225 : 115, enabled ? 230 : 115, enabled ? 238 : 115);
 	}
 	textRenderer_.Draw(snapshot.fieldTitle, snapshot.dialog.x + 18,
-		snapshot.dialog.y + 68, kTextScale, 190, 190, 190);
+		snapshot.fieldTitleY, kTextScale, 190, 190, 190);
 	if (snapshot.showSort) {
 		Fill(snapshot.sortButton, 36, 36, 36, 230);
 		chromeRenderer_.DrawRect(snapshot.sortButton, 100, 130, 165);
 		const std::string sortLabel = snapshot.sortByName ? "Sort: Name" : "Sort: Mod.date";
 		const int labelX = snapshot.sortButton.x + std::max(6,
 			(snapshot.sortButton.w - textRenderer_.TextWidth(sortLabel, kTextScale)) / 2);
-		textRenderer_.Draw(sortLabel, labelX, snapshot.sortButton.y + 3,
+		textRenderer_.Draw(sortLabel, labelX, snapshot.sortButton.y +
+			(snapshot.sortButton.h - lineHeight) / 2,
 			kTextScale, 210, 220, 230);
 	}
 	Fill(snapshot.input, 30, 30, 30, 220);
 	chromeRenderer_.DrawRect(snapshot.input, 100, 130, 165);
 	textRenderer_.Draw(snapshot.inputText, snapshot.input.x + 10,
-		snapshot.input.y + 6, kTextScale);
+		snapshot.input.y + (snapshot.input.h - lineHeight) / 2, kTextScale);
 
 	Fill(snapshot.list, 25, 25, 25, 210);
 	chromeRenderer_.DrawRect(snapshot.list, 75, 75, 75);
 	for (std::size_t rowIndex = 0; rowIndex < snapshot.rows.size(); ++rowIndex) {
 		const FileDialogRenderRow& row = snapshot.rows[rowIndex];
-		const int rowTop = snapshot.list.y + static_cast<int>(rowIndex) * kRowHeight;
+		const int rowHeight = std::max(kDefaultRowHeight, snapshot.rowHeight);
+		const int rowTop = snapshot.list.y + static_cast<int>(rowIndex) * rowHeight;
 		if (row.selected) {
 			Fill(SDL_Rect{snapshot.listContent.x + 2, rowTop + 1,
-				snapshot.listContent.w - 4, 24}, 45, 82, 120, 205);
+				snapshot.listContent.w - 4, rowHeight - 2}, 45, 82, 120, 205);
 		}
+		const int textY = rowTop + std::max(0,
+			(rowHeight - textRenderer_.LineHeight(kTextScale)) / 2);
 		if (row.recent) {
 			const int leftX = snapshot.listContent.x + 10;
 			const int pathWidth = std::max(1, (snapshot.listContent.w - 30) / 2);
@@ -185,14 +195,14 @@ void FileDialogRendererAdapter::Render(const FileDialogRenderSnapshot& snapshot)
 			const std::string parent = ClipText(row.parent, pathWidth);
 			const std::string filename = ClipText(row.filename, filenameWidth);
 			const int filenameX = filenameRight - textRenderer_.TextWidth(filename, kTextScale);
-			textRenderer_.Draw(parent, leftX, rowTop + 5, kTextScale,
+			textRenderer_.Draw(parent, leftX, textY, kTextScale,
 				row.archive ? 210 : 165, row.archive ? 170 : 175,
 				row.archive ? 105 : 190);
-			textRenderer_.Draw(filename, filenameX, rowTop + 5, kTextScale,
+			textRenderer_.Draw(filename, filenameX, textY, kTextScale,
 				row.archive ? 255 : 235, row.archive ? 205 : 235,
 				row.archive ? 125 : 235);
 			if (!row.sizeText.empty()) {
-				textRenderer_.Draw(row.sizeText, sizeX, rowTop + 5,
+				textRenderer_.Draw(row.sizeText, sizeX, textY,
 					kTextScale, 165, 180, 200);
 			}
 		} else {
@@ -204,9 +214,9 @@ void FileDialogRendererAdapter::Render(const FileDialogRenderSnapshot& snapshot)
 			const Uint8 green = row.archive ? 205 : row.directory ? 205 : 235;
 			const Uint8 blue = row.archive ? 125 : 235;
 			textRenderer_.Draw(ClipText(row.label, labelWidth), snapshot.listContent.x + 10,
-				rowTop + 5, kTextScale, red, green, blue);
+				textY, kTextScale, red, green, blue);
 			if (!row.rightText.empty()) {
-				textRenderer_.Draw(row.rightText, rightTextX, rowTop + 5,
+				textRenderer_.Draw(row.rightText, rightTextX, textY,
 					kTextScale, 155, 175, 195);
 			}
 		}
@@ -238,10 +248,12 @@ void FileDialogRendererAdapter::Render(const FileDialogRenderSnapshot& snapshot)
 	}
 	if (!snapshot.message.empty()) {
 		textRenderer_.Draw(snapshot.message, snapshot.dialog.x + 18,
-			snapshot.dialog.y + snapshot.dialog.h - 60, kTextScale, 235, 150, 120);
+			snapshot.dialog.y + snapshot.dialog.h - lineHeight * 2 - 16,
+			kTextScale, 235, 150, 120);
 	}
 	textRenderer_.Draw(snapshot.shortcutHint, snapshot.dialog.x + 18,
-		snapshot.dialog.y + snapshot.dialog.h - 34, kTextScale, 170, 170, 170);
+		snapshot.dialog.y + snapshot.dialog.h - lineHeight - 8,
+		kTextScale, 170, 170, 170);
 	for (int offset = 5; offset <= 13; offset += 4) {
 		chromeRenderer_.DrawLine(snapshot.resizeHandle.x + offset,
 			snapshot.resizeHandle.y + snapshot.resizeHandle.h - 2,

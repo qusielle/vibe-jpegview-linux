@@ -625,11 +625,35 @@ std::filesystem::path FirstImageInDirectory(
 	return FirstImageInDirectoryWhile(directory, mode, [] { return true; });
 }
 
-FileDialogPreviewSize FileDialogPreviewImageSize(int paneWidth, int paneHeight) {
+FileDialogPreviewSize FileDialogPreviewImageSize(int paneWidth, int paneHeight,
+	int verticalPadding) {
 	return FileDialogPreviewSize{
 		std::max(1, paneWidth - 16),
-		std::max(1, paneHeight - 64),
+		std::max(1, paneHeight - std::max(0, verticalPadding)),
 	};
+}
+
+FileDialogLayoutMetrics CalculateFileDialogLayoutMetrics(
+	int lineHeight, int configuredMinimum) {
+	lineHeight = std::max(1, lineHeight);
+	FileDialogLayoutMetrics metrics;
+	metrics.locationOffset = std::max(42, 20 + lineHeight);
+	metrics.fieldTitleOffset = std::max(68,
+		metrics.locationOffset + lineHeight + 6);
+	metrics.inputTopOffset = std::max(86,
+		metrics.fieldTitleOffset + lineHeight + 5);
+	metrics.inputHeight = std::max(28, lineHeight + 10);
+	metrics.listTopOffset = std::max(112,
+		metrics.inputTopOffset + metrics.inputHeight + lineHeight - 15);
+	metrics.rowHeight = std::max(26, lineHeight + 10);
+	metrics.footerHeight = 2 * lineHeight + 22;
+	metrics.tabHeight = std::max(28, lineHeight + 10);
+	const int tabsBottom = metrics.tabTopOffset + metrics.tabHeight;
+	metrics.headerActionTopOffset = std::max(tabsBottom,
+		metrics.locationOffset - 2);
+	metrics.minimumHeight = std::max(std::max(1, configuredMinimum),
+		metrics.listTopOffset + metrics.rowHeight + metrics.footerHeight + 18);
+	return metrics;
 }
 
 FileDialogPreviewFooterLayout CalculateFileDialogPreviewFooterLayout(
