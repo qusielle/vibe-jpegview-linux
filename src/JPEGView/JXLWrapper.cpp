@@ -9,10 +9,10 @@
 #include "ICCProfileTransform.h"
 
 struct JxlReader::jxl_cache {
-	JxlDecoderPtr decoder;
+	std::unique_ptr<uint8_t[]> data;
 	JxlResizableParallelRunnerPtr runner;
+	JxlDecoderPtr decoder;
 	JxlBasicInfo info;
-	uint8_t* data;
 	size_t data_size;
 	int prev_frame_timestamp;
 	int width;
@@ -21,17 +21,23 @@ struct JxlReader::jxl_cache {
 	std::vector<uint8_t> exif;
 };
 
-JxlReader::jxl_cache JxlReader::cache = { 0 };
+JxlReader::jxl_cache JxlReader::cache = {};
 
 // based on https://github.com/libjxl/libjxl/blob/main/examples/decode_oneshot.cc
 // and https://github.com/libjxl/libjxl/blob/main/examples/decode_exif_metadata.cc
-bool JxlReader::DecodeJpegXlOneShot(const uint8_t* jxl, size_t size, std::vector<uint8_t>* pixels, int& xsize,
+bool JxlReader::DecodeJpegXlOneShot(std::vector<uint8_t>* pixels, int& xsize,
 	int& ysize, bool& have_animation, int& frame_count, int& frame_time, std::vector<uint8_t>* icc_profile, bool& outOfMemory) {
 
 	if (cache.decoder.get() == NULL) {
+		if (!cache.data || cache.data_size == 0)
+			return false;
 		cache.runner = JxlResizableParallelRunnerMake(nullptr);
 
 		cache.decoder = JxlDecoderMake(nullptr);
+		if (!cache.runner || !cache.decoder) {
+			outOfMemory = true;
+			return false;
+		}
 		if (JXL_DEC_SUCCESS !=
 			JxlDecoderSubscribeEvents(cache.decoder.get(), JXL_DEC_BASIC_INFO |
 				JXL_DEC_COLOR_ENCODING |
@@ -51,10 +57,9 @@ bool JxlReader::DecodeJpegXlOneShot(const uint8_t* jxl, size_t size, std::vector
 			return false;
 		}
 
-		JxlDecoderSetInput(cache.decoder.get(), jxl, size);
+		if (JXL_DEC_SUCCESS != JxlDecoderSetInput(cache.decoder.get(), cache.data.get(), cache.data_size))
+			return false;
 		JxlDecoderCloseInput(cache.decoder.get());
-		cache.data = (uint8_t*)jxl;
-		cache.data_size = size;
 	}
 
 	JxlBasicInfo info;
@@ -101,7 +106,8 @@ bool JxlReader::DecodeJpegXlOneShot(const uint8_t* jxl, size_t size, std::vector
 			}
 		} else if (status == JXL_DEC_FRAME) {
 			JxlFrameHeader header;
-			JxlDecoderGetFrameHeader(cache.decoder.get(), &header);
+			if (JXL_DEC_SUCCESS != JxlDecoderGetFrameHeader(cache.decoder.get(), &header))
+				return false;
 			JxlAnimationHeader animation = cache.info.animation;
 			if (animation.tps_numerator)
 				frame_time = (int)(1000.0 * header.duration * animation.tps_denominator / animation.tps_numerator);
@@ -144,8 +150,9 @@ bool JxlReader::DecodeJpegXlOneShot(const uint8_t* jxl, size_t size, std::vector
 				return false; // escape infinite loop
 			loop_check = true;
 			JxlDecoderRewind(cache.decoder.get());
-			JxlDecoderSubscribeEvents(cache.decoder.get(), JXL_DEC_FRAME | JXL_DEC_FULL_IMAGE);
-			JxlDecoderSetInput(cache.decoder.get(), cache.data, cache.data_size);
+			if (JXL_DEC_SUCCESS != JxlDecoderSubscribeEvents(cache.decoder.get(), JXL_DEC_FRAME | JXL_DEC_FULL_IMAGE) ||
+				JXL_DEC_SUCCESS != JxlDecoderSetInput(cache.decoder.get(), cache.data.get(), cache.data_size))
+				return false;
 			JxlDecoderCloseInput(cache.decoder.get());
 		} else if (status == JXL_DEC_BOX) {
 			if (!cache.exif.empty()) {
@@ -181,36 +188,41 @@ void* JxlReader::ReadImage(int& width,
 	int& frame_time,
 	void*& exif_chunk,
 	bool& outOfMemory,
-	const void* buffer,
+	std::unique_ptr<uint8_t[]> buffer,
 	int sizebytes)
 {
 	outOfMemory = false;
 	width = height = 0;
 	nchannels = 4;
 	has_animation = false;
-	unsigned char* pPixelData = NULL;
 	exif_chunk = NULL;
-
+	if (buffer) {
+		DeleteCache();
+		cache.data = std::move(buffer);
+		cache.data_size = sizebytes;
+	}
 
 	std::vector<uint8_t> pixels;
 	std::vector<uint8_t> icc_profile;
-	if (!DecodeJpegXlOneShot((const uint8_t*)buffer, sizebytes, &pixels, width, height,
+	if (!DecodeJpegXlOneShot(&pixels, width, height,
 		has_animation, frame_count, frame_time, &icc_profile, outOfMemory)) {
+		DeleteCache();
 		return NULL;
 	}
 	int size = width * height * nchannels;
-	pPixelData = new(std::nothrow) unsigned char[size];
+	std::unique_ptr<unsigned char[]> pPixelData(new(std::nothrow) unsigned char[size]);
 	if (pPixelData == NULL) {
 		outOfMemory = true;
+		DeleteCache();
 		return NULL;
 	}
 	if (cache.transform == NULL)
 		cache.transform = ICCProfileTransform::CreateTransform(icc_profile.data(), icc_profile.size(), ICCProfileTransform::FORMAT_RGBA);
-	if (!ICCProfileTransform::DoTransform(cache.transform, pixels.data(), pPixelData, width, height)) {
+	if (!ICCProfileTransform::DoTransform(cache.transform, pixels.data(), pPixelData.get(), width, height)) {
 		// RGBA -> BGRA conversion (with little-endian integers)
 		uint32_t* data = (uint32_t*)pixels.data();
 		for (int i = 0; i * sizeof(uint32_t) < size; i++) {
-			((uint32_t*)pPixelData)[i] = _rotr(_byteswap_ulong(data[i]), 8);
+			((uint32_t*)pPixelData.get())[i] = _rotr(_byteswap_ulong(data[i]), 8);
 		}
 	}
 
@@ -227,12 +239,12 @@ void* JxlReader::ReadImage(int& width,
 	if (!has_animation)
 		DeleteCache();
 
-	return pPixelData;
+	return pPixelData.release();
 }
 
 void JxlReader::DeleteCache() {
-	free(cache.data);
+	// The decoder borrows the input and runner until it is destroyed.
+	cache.decoder.reset();
 	ICCProfileTransform::DeleteTransform(cache.transform);
-	// Setting the decoder and runner to 0 (NULL) will automatically destroy them
-	cache = { 0 };
+	cache = {};
 }

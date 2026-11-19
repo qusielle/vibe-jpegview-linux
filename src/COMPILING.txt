@@ -22,6 +22,23 @@ Please note:
 
 NOTE: VS2019 is the current active JPEGView development environment.
 
+JPEG XL decoder regression test
+*******************************
+
+The image-loading thread transfers compressed JPEG XL data to the decoder for
+the lifetime of an animation. This test exercises still-image release, retained
+input during playback and rewind, explicit cache release, and recovery after an
+empty input. It uses the bundled decoder and disables ICC transforms.
+
+From the repository root in an x64 Native Tools Command Prompt with AddressSanitizer
+installed, run:
+
+  if not exist out\tmp mkdir out\tmp
+  cl /nologo /std:c++17 /EHsc /MD /fsanitize=address /D_UNICODE /DUNICODE /Ideps\WTL-sf\Include /Isrc\JPEGView\libjxl\include /Foout\tmp\ /Feout\tmp\test_jxl_reader.exe src\JPEGView\JXLWrapper.cpp src\tests\test_jxl_reader.cpp /link /LIBPATH:src\JPEGView\libjxl\lib64 jxl_dec.lib jxl_threads.lib
+  set "PATH=%CD%\src\JPEGView\libjxl\bin64;%PATH%"
+  set ASAN_OPTIONS=alloc_dealloc_mismatch=1
+  out\tmp\test_jxl_reader.exe
+
 
 Legacy Solution files
 *********************

@@ -1,6 +1,8 @@
 
 #pragma once
 
+#include <cstdint>
+#include <memory>
 #include <vector>
 
 class JxlReader
@@ -15,7 +17,7 @@ public:
 		int& frame_time, // frame duration in milliseconds
 		void*& exif, // Pointer to Exif data (must be freed by caller)
 		bool& outOfMemory, // set to true when no memory to read image
-		const void* buffer, // memory address containing jxl compressed data.
+		std::unique_ptr<uint8_t[]> buffer, // Transfers compressed input, or null for the next animation frame.
 		int sizebytes); // size of jxl compressed data
 
 	static void DeleteCache();
@@ -23,6 +25,6 @@ public:
 private:
 	struct jxl_cache;
 	static jxl_cache cache;
-	static bool DecodeJpegXlOneShot(const uint8_t* jxl, size_t size, std::vector<uint8_t>* pixels, int& xsize,
+	static bool DecodeJpegXlOneShot(std::vector<uint8_t>* pixels, int& xsize,
 		int& ysize, bool& have_animation, int& frame_count, int& frame_time, std::vector<uint8_t>* icc_profile, bool& outOfMemory);
 };

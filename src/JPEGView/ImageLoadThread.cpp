@@ -33,6 +33,18 @@ volatile int CImageLoadThread::m_curHandle = 0;
 // static helpers
 /////////////////////////////////////////////////////////////////////////////////////////////
 
+#ifndef WINXP
+namespace {
+class ScopedCodecErrorMode {
+public:
+	ScopedCodecErrorMode() : previous(SetErrorMode(SEM_FAILCRITICALERRORS)) {}
+	~ScopedCodecErrorMode() { SetErrorMode(previous); }
+private:
+	UINT previous;
+};
+}
+#endif
+
 // find image format of this image by reading some header bytes
 static EImageFormat GetImageFormat(LPCTSTR sFileName) {
 	FILE *fptr;
@@ -751,9 +763,9 @@ void CImageLoadThread::ProcessReadJXLRequest(CRequest* request) {
 			return;
 		}
 	}
-	char* pBuffer = NULL;
-	UINT nPrevErrorMode = SetErrorMode(SEM_FAILCRITICALERRORS);
+	std::unique_ptr<uint8_t[]> pBuffer;
 	try {
+		ScopedCodecErrorMode errorMode;
 		unsigned int nFileSize = 0;
 		unsigned int nNumBytesRead;
 		if (!bUseCachedDecoder) {
@@ -765,43 +777,46 @@ void CImageLoadThread::ProcessReadJXLRequest(CRequest* request) {
 				return;
 			}
 
-			pBuffer = new(std::nothrow) char[nFileSize];
+			pBuffer.reset(new(std::nothrow) uint8_t[nFileSize]);
 			if (pBuffer == NULL) {
 				request->OutOfMemory = true;
 				::CloseHandle(hFile);
 				return;
 			}
 		}
-		if (bUseCachedDecoder || (::ReadFile(hFile, pBuffer, nFileSize, (LPDWORD)&nNumBytesRead, NULL) && nNumBytesRead == nFileSize)) {
+		if (bUseCachedDecoder || (::ReadFile(hFile, pBuffer.get(), nFileSize, (LPDWORD)&nNumBytesRead, NULL) && nNumBytesRead == nFileSize)) {
 			int nWidth, nHeight, nBPP, nFrameCount, nFrameTimeMs;
 			bool bHasAnimation;
 			void* pEXIFData;
-			uint8* pPixelData = (uint8*)JxlReader::ReadImage(nWidth, nHeight, nBPP, bHasAnimation, nFrameCount, nFrameTimeMs, pEXIFData, request->OutOfMemory, pBuffer, nFileSize);
+			std::unique_ptr<uint8[]> pPixelData((uint8*)JxlReader::ReadImage(nWidth, nHeight, nBPP, bHasAnimation, nFrameCount, nFrameTimeMs, pEXIFData, request->OutOfMemory, std::move(pBuffer), nFileSize));
+			std::unique_ptr<void, decltype(&free)> exif(pEXIFData, &free);
 			if (pPixelData != NULL) {
 				if (bHasAnimation)
 					m_sLastJxlFileName = sFileName;
 				// Multiply alpha value into each AABBGGRR pixel
-				uint32* pImage32 = (uint32*)pPixelData;
+				uint32* pImage32 = (uint32*)pPixelData.get();
 				for (int i = 0; i < nWidth * nHeight; i++)
 					*pImage32++ = Helpers::AlphaBlendBackground(*pImage32, CSettingsProvider::This().ColorTransparency());
 
-				request->Image = new CJPEGImage(nWidth, nHeight, pPixelData, pEXIFData, 4, 0, IF_JXL, bHasAnimation, request->FrameIndex, nFrameCount, nFrameTimeMs);
-				free(pEXIFData);
+				request->Image = new CJPEGImage(nWidth, nHeight, pPixelData.get(), exif.get(), 4, 0, IF_JXL, bHasAnimation, request->FrameIndex, nFrameCount, nFrameTimeMs);
+				pPixelData.release();
 			} else {
 				DeleteCachedJxlDecoder();
 			}
 		}
 	}
+	catch (const std::bad_alloc&) {
+		DeleteCachedJxlDecoder();
+		request->OutOfMemory = true;
+	}
 	catch (...) {
+		DeleteCachedJxlDecoder();
 		delete request->Image;
 		request->Image = NULL;
 		request->ExceptionError = true;
 	}
-	SetErrorMode(nPrevErrorMode);
-	if (!bUseCachedDecoder) {
+	if (!bUseCachedDecoder)
 		::CloseHandle(hFile);
-		// delete[] pBuffer;
-	}
 }
 #endif
 
@@ -825,8 +840,8 @@ void CImageLoadThread::ProcessReadAVIFRequest(CRequest* request) {
 		}
 	}
 	char* pBuffer = NULL;
-	UINT nPrevErrorMode = SetErrorMode(SEM_FAILCRITICALERRORS);
 	try {
+		ScopedCodecErrorMode errorMode;
 		unsigned int nFileSize = 0;
 		unsigned int nNumBytesRead;
 		if (!bUseCachedDecoder) {
@@ -872,7 +887,6 @@ void CImageLoadThread::ProcessReadAVIFRequest(CRequest* request) {
 		request->Image = NULL;
 		request->ExceptionError = true;
 	}
-	SetErrorMode(nPrevErrorMode);
 	if (!bUseCachedDecoder) {
 		::CloseHandle(hFile);
 		delete[] pBuffer;
@@ -890,8 +904,8 @@ void CImageLoadThread::ProcessReadHEIFRequest(CRequest* request) {
 		return;
 	}
 	char* pBuffer = NULL;
-	UINT nPrevErrorMode = SetErrorMode(SEM_FAILCRITICALERRORS);
 	try {
+		ScopedCodecErrorMode errorMode;
 		unsigned int nFileSize = 0;
 		unsigned int nNumBytesRead;
 		// Don't read too huge files
@@ -933,7 +947,6 @@ void CImageLoadThread::ProcessReadHEIFRequest(CRequest* request) {
 		request->Image = NULL;
 		request->ExceptionError = true;
 	}
-	SetErrorMode(nPrevErrorMode);
 	::CloseHandle(hFile);
 	delete[] pBuffer;
 }
