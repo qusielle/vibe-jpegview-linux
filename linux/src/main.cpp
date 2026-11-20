@@ -495,6 +495,7 @@ public:
 			TickPixelColorSamplerDecode();
 			TickImageOperation();
 			TickFileOperation();
+			TickOpenWithDiscovery();
 			TickImageSpectrum();
 			TickActiveSpreadDimensions();
 			TickTimedPresentationEffects(SDL_GetTicks());
@@ -854,6 +855,7 @@ private:
 		if (perspectiveCorrectionDialog_.IsOpen()) ClosePerspectiveCorrectionDialog(false);
 		else DestroyPerspectiveCorrectionPreview();
 		fileOperationService_.Stop();
+		openWithDiscovery_.Stop();
 		imageSpectrumWorker_.Stop();
 		fileDialogPreviewLoader_.Shutdown();
 		fileDialogDirectoryLoader_.Shutdown();
@@ -7488,7 +7490,8 @@ private:
 	}
 
 	void OpenCurrentWith(std::size_t applicationIndex) {
-		if (fileList_.Empty() || clipboardMode_ || applicationIndex >= openWithApplications_.size()) return;
+		if (fileList_.Empty() || clipboardMode_ || fileList_.Current() != openWithSource_ ||
+			applicationIndex >= openWithApplications_.size()) return;
 		if (jpegview_linux::IsArchiveMemberLocation(fileList_.Current())) {
 			SetTitle("Open With is unavailable for archive images");
 			return;
@@ -10718,14 +10721,20 @@ private:
 		}
 	}
 
-	std::vector<MenuItem> ContextMenuItems(bool advancedOptions) {
+	std::vector<MenuItem> ContextMenuItems(bool advancedOptions, bool startDiscovery = true) {
 		const std::string extension = fileList_.Empty() ? std::string() :
 			Lower(fileList_.Current().extension().string());
 		const bool archiveMember = !fileList_.Empty() &&
 			jpegview_linux::IsArchiveMemberLocation(fileList_.Current());
-		if (contextMenuCropOnly_) openWithApplications_.clear();
-		else if (archiveMember) openWithApplications_.clear();
-		else openWithApplications_ = jpegview_linux::DiscoverOpenWithApplications(extension);
+		if (startDiscovery) {
+			if (openWithGeneration_) openWithDiscovery_.Cancel();
+			openWithApplications_.clear();
+			openWithFailed_ = false;
+			openWithSource_ = fileList_.Empty() || clipboardMode_ ? fs::path{} : fileList_.Current();
+			openWithGeneration_ = advancedOptions && !contextMenuCropOnly_ &&
+				!openWithSource_.empty() && !archiveMember ?
+				openWithDiscovery_.Request(extension) : 0;
+		}
 
 		jpegview_linux::ContextMenuState state;
 		state.playbackMode = playback_.Mode();
@@ -10798,6 +10807,8 @@ private:
 		state.alwaysOnTop = alwaysOnTop_;
 		state.transitionEffect = transitionEffect_;
 		state.transitionDurationMs = transitionDurationMs_;
+		state.openWithLoading = openWithGeneration_ != 0;
+		state.openWithFailed = openWithFailed_;
 		for (const auto& application : openWithApplications_) {
 			state.openWithApplicationNames.push_back(application.name);
 		}
@@ -10811,6 +10822,30 @@ private:
 
 	std::string MenuShortcut(const MenuItem& item) const {
 		return item.shortcut;
+	}
+
+	void TickOpenWithDiscovery() {
+		if (!contextMenuOpen_ || !contextMenuAdvancedOptions_) return;
+		const fs::path source = fileList_.Empty() || clipboardMode_ ? fs::path{} : fileList_.Current();
+		const bool changedSource = source != openWithSource_;
+		if (!changedSource) {
+			if (openWithGeneration_ == 0) return;
+			auto result = openWithDiscovery_.TakeReady();
+			if (!result || result->generation != openWithGeneration_) return;
+			openWithGeneration_ = 0;
+			openWithApplications_ = std::move(result->applications);
+			openWithFailed_ = result->failed;
+		}
+		const int selectedCommand = menuSelected_ < 0 ? 0 : contextMenuItems_[menuSelected_].command;
+		contextMenuItems_ = ContextMenuItems(true, changedSource);
+		RepositionContextMenuToFit();
+		const auto selected = std::find_if(contextMenuItems_.begin(), contextMenuItems_.end(),
+			[selectedCommand](const MenuItem& item) {
+				return selectedCommand != 0 && item.command == selectedCommand;
+			});
+		menuSelected_ = selected == contextMenuItems_.end() ? -1 :
+			static_cast<int>(selected - contextMenuItems_.begin());
+		frameInvalidator_.Mark(jpegview_linux::FrameInvalidationReason::Overlay);
 	}
 
 	int ContextMenuItemHeight(std::size_t index) const {
@@ -10939,6 +10974,8 @@ private:
 
 	void CloseContextMenu() {
 		if (!contextMenuOpen_) return;
+		if (openWithGeneration_) openWithDiscovery_.Cancel();
+		openWithGeneration_ = 0;
 		contextMenuOpen_ = false;
 		contextMenuAdvancedOptions_ = false;
 		contextMenuCropOnly_ = false;
@@ -16770,6 +16807,10 @@ private:
 	Uint32 thumbnailPixelStoreRetryTick_ = 0;
 	Uint32 thumbnailUploadRetryTick_ = 0;
 	std::vector<jpegview_linux::OpenWithApplication> openWithApplications_;
+	jpegview_linux::DesktopApplicationDiscovery openWithDiscovery_;
+	std::uint64_t openWithGeneration_ = 0;
+	fs::path openWithSource_;
+	bool openWithFailed_ = false;
 	bool imageModified_ = false;
 	bool currentPixelsDetachedFromSource_ = false;
 	bool autoContrastEnabled_ = false;

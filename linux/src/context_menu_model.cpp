@@ -188,7 +188,9 @@ std::vector<MenuItem> BuildContextMenu(const ContextMenuState& state,
 		{nullptr, 0, true},
 		{"Open image...", IDM_OPEN, false, false, true, "Ctrl+O"},
 		{"Open image with", 0, false, false, true, nullptr, true},
-		{"  (no configured applications)", 0, false, false, false, nullptr, true},
+		{state.openWithLoading ? "  (finding applications...)" :
+			state.openWithFailed ? "  (could not read applications)" :
+			"  (no configured applications)", 0, false, false, false, nullptr, true},
 		{"Save processed image...", IDM_SAVE, false, false, true, "Ctrl+S"},
 		{"Save displayed image...", IDM_SAVE_SCREEN, false, false, true, "Ctrl+Shift+S"},
 		{"Reload image", IDM_RELOAD, false, false, true, "Ctrl+R"},
@@ -421,20 +423,25 @@ std::vector<MenuItem> BuildContextMenu(const ContextMenuState& state,
 		}
 	}
 
+	AssignMenuMnemonics(items);
 	const auto openWithHeader = std::find_if(items.begin(), items.end(), [](const MenuItem& item) {
 		return item.label == "Open image with";
 	});
-	if (openWithHeader != items.end() && !state.openWithApplicationNames.empty()) {
+	if (advancedOptions && openWithHeader != items.end() && !state.openWithApplicationNames.empty()) {
+		std::array<unsigned int, 26> usage{};
+		for (const MenuItem& item : items) {
+			if (item.mnemonic >= 'a' && item.mnemonic <= 'z') ++usage[item.mnemonic - 'a'];
+		}
 		const std::size_t headerIndex = static_cast<std::size_t>(std::distance(items.begin(), openWithHeader));
 		items.erase(items.begin() + static_cast<std::ptrdiff_t>(headerIndex + 1));
 		for (std::size_t index = 0; index < state.openWithApplicationNames.size(); ++index) {
 			const std::string label = "  " + state.openWithApplicationNames[index];
-			items.insert(items.begin() + static_cast<std::ptrdiff_t>(headerIndex + 1 + index),
+			const auto inserted = items.insert(items.begin() + static_cast<std::ptrdiff_t>(headerIndex + 1 + index),
 				MenuItem{label.c_str(), static_cast<int>(IDM_FIRST_OPENWITH_CMD + index),
 					false, false, true, nullptr, true});
+			AssignMenuMnemonic(*inserted, usage);
 		}
 	}
-	AssignMenuMnemonics(items);
 	if (!advancedOptions) {
 		items = CompactMenuItems(items, kContextMenuShowAdvanced, "Show Advanced Options");
 		std::array<unsigned int, 26> usage{};

@@ -1349,7 +1349,8 @@ when the dialog opens; import is applied only while the same image remains selec
 and other destructive edits are not part of a recipe.
 The `Open image with` submenu is populated from matching freedesktop `.desktop` applications and
 launches them with the current image, including standard `%f`/`%F` and URI placeholders. Applications
-are discovered from the user and system application directories at menu-open time.
+are discovered in the background when the expanded menu opens. Its application list appears as
+soon as the scan finishes. Built-in keyboard mnemonics stay stable as applications appear.
 `Batch rename/copy...` is also available: select images, preview a Windows-compatible target pattern,
 save it as a template, and rename within the folder or copy into newly-created subdirectories without
 overwriting existing files. Its pattern can also be edited under Performance & batch in Advanced

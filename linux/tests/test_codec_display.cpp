@@ -74,6 +74,23 @@ void TestOpenWithMimeMappingsForSupportedFormats() {
 	Expect(jpegview_linux::MimeTypeMatches("image/heic;", "image/heif") &&
 		jpegview_linux::MimeTypeMatches("image/heif;", "image/heic"),
 		"HEIC and HEIF MIME aliases did not match desktop applications");
+	jpegview_linux::DesktopApplicationDiscovery discovery;
+	discovery.Request(".unknown");
+	discovery.Cancel();
+	const auto generation = discovery.Request(".jpg");
+	std::optional<jpegview_linux::DesktopApplicationDiscovery::Result> ready;
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+	while (!ready && std::chrono::steady_clock::now() < deadline) {
+		ready = discovery.TakeReady();
+		std::this_thread::yield();
+	}
+	Expect(ready && ready->generation == generation && !ready->failed &&
+		ready->applications.size() == 1 && ready->applications.front().name == "Image Viewer",
+		"desktop application worker published the wrong menu generation or MIME type");
+	discovery.Request(".png");
+	discovery.Stop();
+	Expect(!discovery.TakeReady() && discovery.Request(".jpg") == 0,
+		"desktop application discovery published after closing");
 }
 
 std::vector<std::uint8_t> MakeSvgz(const std::string& document) {

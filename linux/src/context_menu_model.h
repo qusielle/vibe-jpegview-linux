@@ -113,6 +113,8 @@ struct ContextMenuState {
 	int transitionEffect = 0;
 	std::uint32_t transitionDurationMs = 500;
 	std::vector<std::string> openWithApplicationNames;
+	bool openWithLoading = false;
+	bool openWithFailed = false;
 };
 
 std::vector<MenuItem> BuildContextMenu(const ContextMenuState& state,

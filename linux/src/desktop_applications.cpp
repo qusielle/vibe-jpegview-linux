@@ -1,4 +1,5 @@
 #include "desktop_applications.h"
+#include "event_loop_model.h"
 
 #include "../../src/JPEGView/resource.h"
 
@@ -291,14 +292,17 @@ bool ReadDesktopApplication(const fs::path& filename, const std::string& current
 	return true;
 }
 
-std::vector<OpenWithApplication> DiscoverOpenWithApplications(const std::string& extension) {
+std::vector<OpenWithApplication> DiscoverOpenWithApplications(const std::string& extension,
+	const std::function<bool()>& shouldContinue) {
 	std::vector<OpenWithApplication> applications;
 	const std::string currentMime = MimeTypeForExtension(extension);
 	std::set<std::string> seenDesktopIds;
 	for (const fs::path& directory : DesktopApplicationDirectories()) {
 		std::error_code iteratorError;
-		for (const fs::directory_entry& entry : fs::directory_iterator(directory, iteratorError)) {
-			if (iteratorError) break;
+		for (fs::directory_iterator it(directory, iteratorError), end;
+			!iteratorError && it != end; it.increment(iteratorError)) {
+			if (shouldContinue && !shouldContinue()) return {};
+			const fs::directory_entry& entry = *it;
 			std::error_code fileError;
 			if (!entry.is_regular_file(fileError) || fileError ||
 				Lower(entry.path().extension().string()) != ".desktop") continue;
@@ -322,6 +326,75 @@ std::vector<OpenWithApplication> DiscoverOpenWithApplications(const std::string&
 		applications.resize(static_cast<std::size_t>(IDM_LAST_OPENWITH_CMD - IDM_FIRST_OPENWITH_CMD + 1));
 	}
 	return applications;
+}
+
+DesktopApplicationDiscovery::~DesktopApplicationDiscovery() {
+	Stop();
+}
+
+std::uint64_t DesktopApplicationDiscovery::Request(std::string extension) {
+	std::lock_guard<std::mutex> lock(mutex_);
+	if (stopping_) return 0;
+	if (!worker_.joinable()) worker_ = std::thread([this] { Run(); });
+	pending_ = std::move(extension);
+	ready_.reset();
+	const auto generation = ++generation_;
+	condition_.notify_one();
+	return generation;
+}
+
+void DesktopApplicationDiscovery::Cancel() {
+	std::lock_guard<std::mutex> lock(mutex_);
+	++generation_;
+	pending_.reset();
+	ready_.reset();
+}
+
+void DesktopApplicationDiscovery::Stop() {
+	{
+		std::lock_guard<std::mutex> lock(mutex_);
+		stopping_ = true;
+		++generation_;
+		pending_.reset();
+		ready_.reset();
+	}
+	condition_.notify_one();
+	if (worker_.joinable()) worker_.join();
+}
+
+std::optional<DesktopApplicationDiscovery::Result> DesktopApplicationDiscovery::TakeReady() {
+	std::lock_guard<std::mutex> lock(mutex_);
+	auto result = std::move(ready_);
+	ready_.reset();
+	return result;
+}
+
+void DesktopApplicationDiscovery::Run() {
+	for (;;) {
+		std::string extension;
+		std::uint64_t generation;
+		{
+			std::unique_lock<std::mutex> lock(mutex_);
+			condition_.wait(lock, [this] { return stopping_ || pending_.has_value(); });
+			if (stopping_) return;
+			generation = generation_.load();
+			extension = std::move(*pending_);
+			pending_.reset();
+		}
+		Result result{generation, {}};
+		try {
+			result.applications = DiscoverOpenWithApplications(extension,
+				[this, generation] { return generation == generation_.load(); });
+		} catch (...) {
+			result.failed = true;
+		}
+		{
+			std::lock_guard<std::mutex> lock(mutex_);
+			if (generation != generation_.load()) continue;
+			ready_ = std::move(result);
+		}
+		UiCompletionWakeup().Notify();
+	}
 }
 
 std::vector<std::string> TokenizeDesktopExec(const std::string& commandLine) {

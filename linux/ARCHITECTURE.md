@@ -590,7 +590,8 @@ should normally be added to one of these focused modules and covered by the matc
   compact/advanced filtering, actionable-item keyboard navigation, and deterministic letter
   mnemonic assignment with duplicate-letter matching/cycling. Mnemonics are assigned to the full
   catalog before compact filtering so commands shared by both views keep the same letter and
-  underline position; the compact-only “Show Advanced Options” row is assigned afterward.
+  underline position. Open With results and the compact-only “Show Advanced Options” row receive
+  their letters after built-in commands, so installed applications cannot change shared shortcuts.
 - `playback_scheduler`: wrap-safe animation, movie, and slideshow timing expressed as Viewer actions.
   Animation and Movie deadlines use optional state so tick zero remains a valid wrapped deadline.
   It tracks explicit user freeze separately from image readiness and temporary modal suppression.
@@ -773,7 +774,9 @@ should normally be added to one of these focused modules and covered by the matc
   filtering from adding pixels to blank glyph cells.
 - `app_icon`: extraction of the application icon embedded from the upstream ICO resource.
 - `batch_copy`: pattern expansion, previews, and pure dialog focus/selection/scroll transitions.
-- `desktop_applications`: non-UI discovery and planning for Open with commands.
+- `desktop_applications`: freedesktop application discovery and command planning. An expanded
+  menu requests a scan from a dedicated worker. Closing or replacing the menu cancels that
+  generation, and only matching results can update the active image's menu.
 - `external_commands`: pure argv plans and fallback order for printing, wallpaper, clipboard,
   desktop opening, trash, lossless JPEG crop, and lossless JPEG transforms.
 - `external_process`: structured `posix_spawnp` execution, atomically close-on-exec pipes, prepared
