@@ -6830,7 +6830,6 @@ esac
 DISPLAY=":$display_number" xdotool key ctrl+o
 DISPLAY=":$display_number" xdotool type --delay 10 '00-WHEEL-TEST'
 DISPLAY=":$display_number" xdotool key Return
-sleep 0.2
 wheel_window_width=$(DISPLAY=":$display_number" xdotool getwindowgeometry --shell "$window_id" | sed -n 's/^WIDTH=//p')
 wheel_window_height=$(DISPLAY=":$display_number" xdotool getwindowgeometry --shell "$window_id" | sed -n 's/^HEIGHT=//p')
 wheel_dialog_width=$((wheel_window_width - 40))
@@ -6843,19 +6842,6 @@ wheel_dialog_x=$(((wheel_window_width - wheel_dialog_width) / 2))
 wheel_dialog_y=$(((wheel_window_height - wheel_dialog_height) / 2))
 wheel_list_x=$((wheel_dialog_x + 28))
 wheel_list_y=$((wheel_dialog_y + 112 + 2 * 26 + 13))
-DISPLAY=":$display_number" xdotool mousemove --window "$window_id" "$wheel_list_x" "$wheel_list_y"
-DISPLAY=":$display_number" xdotool click 5
-DISPLAY=":$display_number" xdotool key Return
-sleep 0.3
-wheel_dialog_title=$(DISPLAY=":$display_number" window_title_without_position)
-case "$wheel_dialog_title" in
-	wheel-04.ppm*) ;;
-	*) echo "UI smoke test: mouse wheel did not scroll and select through the open-dialog file list" >&2; exit 1 ;;
-esac
-
-# Clicking the scrollbar track pages one viewport; dragging its proportional
-# thumb to the end exposes and opens the final entry without changing the
-# selected row until the pointer moves back into the list.
 wheel_preview_width=$((wheel_dialog_width / 3))
 if [ "$wheel_preview_width" -lt 200 ]; then wheel_preview_width=200; fi
 if [ "$wheel_preview_width" -gt 260 ]; then wheel_preview_width=260; fi
@@ -6870,31 +6856,36 @@ if [ "$wheel_thumb_height" -lt 26 ]; then wheel_thumb_height=26; fi
 wheel_last_row_y=$((wheel_dialog_y + 112 + (wheel_visible_rows - 1) * 26 + 13))
 wheel_content_x=$((wheel_dialog_x + 30))
 
+wait_for_wheel_listing() {
+	# The pending directory contains only [..]. Wait until the rendered thumb
+	# is enabled before sending input that depends on all 40 files being present.
+	DISPLAY=":$display_number" python3 "$SCRIPT_DIR/wait_for_scrollbar.py" \
+		"$window_id" "$wheel_track_x" "$wheel_track_y" "$wheel_track_height"
+	DISPLAY=":$display_number" xdotool key Home
+}
+
+wait_for_wheel_listing
+DISPLAY=":$display_number" xdotool mousemove --window "$window_id" "$wheel_list_x" "$wheel_list_y"
+DISPLAY=":$display_number" xdotool click 5
+DISPLAY=":$display_number" xdotool key Return
+assert_title_prefix "wheel-04.ppm" "mouse wheel did not scroll and select through the open-dialog file list"
+
+# Clicking the scrollbar track pages one viewport; dragging its proportional
+# thumb to the end exposes and opens the final entry without changing the
+# selected row until the pointer moves back into the list.
 DISPLAY=":$display_number" xdotool key ctrl+o
 DISPLAY=":$display_number" xdotool type --delay 10 'wheel-'
-if [ "$visual_assertions" -eq 1 ]; then
-	DISPLAY=":$display_number" import -window "$window_id" "$temporary/open-dialog-scrollbar.png"
-	scrollbar_thumb_pixel=$(convert "$temporary/open-dialog-scrollbar.png" \
-		-format "%[pixel:p{$wheel_track_x,$((wheel_track_y + wheel_thumb_height / 2))}]" info:)
-	case "$scrollbar_thumb_pixel" in
-		srgb\(128,128,128\)|srgb\(158,158,158\)|srgb\(185,185,185\)) ;;
-		*) echo "UI smoke test: scrollbar thumb was not visibly rendered ($scrollbar_thumb_pixel)" >&2; exit 1 ;;
-	esac
-fi
+wait_for_wheel_listing
 DISPLAY=":$display_number" xdotool mousemove --window "$window_id" \
 	"$wheel_track_x" "$((wheel_track_y + wheel_track_height - 1))" click 1
 DISPLAY=":$display_number" xdotool mousemove --window "$window_id" \
 	"$wheel_content_x" "$wheel_last_row_y" click 1
 DISPLAY=":$display_number" xdotool key Return
-sleep 0.3
-scrollbar_page_title=$(DISPLAY=":$display_number" window_title_without_position)
-case "$scrollbar_page_title" in
-	wheel-34.ppm*) ;;
-	*) echo "UI smoke test: clicking below the scrollbar thumb did not page the file list" >&2; exit 1 ;;
-esac
+assert_title_prefix "wheel-34.ppm" "clicking below the scrollbar thumb did not page the file list"
 
 DISPLAY=":$display_number" xdotool key ctrl+o
 DISPLAY=":$display_number" xdotool type --delay 10 'wheel-'
+wait_for_wheel_listing
 DISPLAY=":$display_number" xdotool mousemove --window "$window_id" \
 	"$wheel_track_x" "$((wheel_track_y + wheel_thumb_height / 2))"
 DISPLAY=":$display_number" xdotool mousedown 1
@@ -6904,23 +6895,13 @@ DISPLAY=":$display_number" xdotool mouseup 1
 DISPLAY=":$display_number" xdotool mousemove --window "$window_id" \
 	"$wheel_content_x" "$wheel_last_row_y" click 1
 DISPLAY=":$display_number" xdotool key Return
-sleep 0.3
-scrollbar_drag_title=$(DISPLAY=":$display_number" window_title_without_position)
-case "$scrollbar_drag_title" in
-	wheel-39.ppm*) ;;
-	*) echo "UI smoke test: dragging the scrollbar thumb to its end did not reveal the final file" >&2; exit 1 ;;
-esac
+assert_title_prefix "wheel-39.ppm" "dragging the scrollbar thumb to its end did not reveal the final file"
 
 DISPLAY=":$display_number" xdotool key ctrl+o
 DISPLAY=":$display_number" xdotool key BackSpace
 DISPLAY=":$display_number" xdotool type --delay 10 '01-RED'
 DISPLAY=":$display_number" xdotool key Return
-sleep 0.3
-wheel_restore_title=$(DISPLAY=":$display_number" window_title_without_position)
-case "$wheel_restore_title" in
-	01-red.ppm*) ;;
-	*) echo "UI smoke test: returning from the wheel fixture did not restore the root image listing" >&2; exit 1 ;;
-esac
+assert_title_prefix "01-red.ppm" "returning from the wheel fixture did not restore the root image listing"
 
 # Alt+Left/Right jump between populated sibling folders and choose the first
 # image in that folder, independently of the currently selected root image.

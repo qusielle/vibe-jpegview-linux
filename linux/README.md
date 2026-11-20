@@ -1093,8 +1093,10 @@ make -C linux test-ui
 ```
 
 The UI suite uses `Xvfb`, `openbox`, `wmctrl`, and `xdotool`; it reports `SKIP` when those tools are
-not installed. When ImageMagick's `import` and `compare` are available it also checks the context
-menu repaint pixel-for-pixel. `make -C linux check` runs both suites plus shell syntax checks and
+not installed. The file-list scrolling checks wait for the enabled scrollbar in the X11 window
+before sending wheel and drag input. When ImageMagick's `import` and `compare` are available,
+the suite also checks the context-menu repaint pixel-for-pixel. `make -C linux check` runs both
+suites plus shell syntax checks and
 ShellCheck when installed. `make -C linux test-sanitize` rebuilds the core suite with AddressSanitizer
 and UndefinedBehaviorSanitizer. Leak detection is disabled for that target because linked desktop
 font and optional codec libraries retain process-global caches. The Ubuntu Docker build runs the
