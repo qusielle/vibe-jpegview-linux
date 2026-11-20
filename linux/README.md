@@ -1326,7 +1326,8 @@ images without a saved entry. Removing an entry restores those defaults. The Lin
 `picture-levels.db` is stored in the JPEGView Linux configuration directory
 (`$XDG_CONFIG_HOME/jpegview-linux`, or
 `~/.config/jpegview-linux` when XDG_CONFIG_HOME is unset). All levels remain non-destructive until
-the processed image is saved.
+the processed image is saved. Saved picture levels and their backups support Linux filenames
+containing quotes, backslashes, or line breaks.
 `Backup parameter DB...` opens the save browser, defaults to `picture-levels-backup.db` beside the live
 database, and writes an atomic Linux-native copy that can be moved to another installation.
 The live database is read and validated by the persistence worker before it writes the backup; an

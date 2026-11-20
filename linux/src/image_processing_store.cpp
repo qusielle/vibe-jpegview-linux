@@ -6,6 +6,7 @@
 #include <cmath>
 #include <fstream>
 #include <iomanip>
+#include <limits>
 #include <sstream>
 #include <system_error>
 
@@ -25,14 +26,20 @@ bool LoadImageProcessingStore(const fs::path& filename, ImageProcessingStore& st
 	if (!input) return false;
 	ImageProcessingStore loaded;
 	std::string line;
-	while (std::getline(input, line)) {
-		if (line.empty() || line[0] == '#') continue;
-		std::istringstream row(line);
+	while ((input >> std::ws).good()) {
+		if (input.peek() == '#') {
+			input.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+			continue;
+		}
+		// A quoted Linux filename can span physical lines. Only the numeric
+		// fields following its closing quote are confined to a single line.
 		std::string key;
+		if (!(input >> std::quoted(key)) || !std::getline(input, line)) return false;
+		std::istringstream row(line);
 		ImageProcessingPreset preset;
 		ImageProcessingParams& params = preset.processing;
 		bool localDensityEnabled = false;
-		if (!(row >> std::quoted(key) >> preset.autoContrast >> localDensityEnabled)) return false;
+		if (!(row >> preset.autoContrast >> localDensityEnabled)) return false;
 		if (!(row >> params.contrast >> params.gamma >> params.saturation >>
 			params.cyanRed >> params.magentaGreen >> params.yellowBlue >>
 			params.lightenShadows >> params.darkenHighlights >> params.deepShadows >>
@@ -53,7 +60,7 @@ bool LoadImageProcessingStore(const fs::path& filename, ImageProcessingStore& st
 		if (!valid || key.empty()) return false;
 		loaded[key] = preset;
 	}
-	if (!input.eof()) return false;
+	if (input.bad() || !input.eof()) return false;
 	store = std::move(loaded);
 	return true;
 }

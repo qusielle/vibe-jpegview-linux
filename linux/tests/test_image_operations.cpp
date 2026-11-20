@@ -1588,6 +1588,30 @@ void TestPictureLevelsStoreRoundTrip() {
 		"out-of-range picture-level database was accepted or replaced the current store");
 }
 
+void TestPictureLevelsStoreMultilinePath() {
+	TemporaryDirectory temporary;
+	const fs::path database = temporary.path() / "picture-levels.db";
+	const fs::path backup = temporary.path() / "backup.db";
+	const std::string multiline = "/images/a\\\n#part \"two\".jpg";
+	const std::string ordinary = "/images/z.jpg";
+	jpegview_linux::ImageProcessingStore expected;
+	expected[multiline].processing.contrast = 0.25;
+	expected[ordinary].processing.contrast = -0.25;
+	Expect(jpegview_linux::SaveImageProcessingStore(database, expected),
+		"could not save levels for an image with a newline in its name");
+	std::string error;
+	Expect(jpegview_linux::BackupImageProcessingStore(database, backup, false, error),
+		"could not back up levels with a multiline path");
+	for (const auto& path : {database, backup}) {
+		jpegview_linux::ImageProcessingStore loaded;
+		Expect(jpegview_linux::LoadImageProcessingStore(path, loaded) &&
+			loaded.size() == 2 && loaded.count(multiline) && loaded.count(ordinary) &&
+			loaded.at(multiline).processing.contrast == 0.25 &&
+			loaded.at(ordinary).processing.contrast == -0.25,
+			"multiline and ordinary picture-level keys did not retain their presets");
+	}
+}
+
 void VerifyPersistencePreservesFilesWhenBufferedWriteFails() {
 	TemporaryDirectory temporary;
 	const fs::path settingsPath = temporary.path() / "settings.conf";
@@ -5142,6 +5166,7 @@ const TestCase kTests[] = {
 	{"in-place-save-materializes-lazy-document-and-rebinds-source", &TestInPlaceSaveMaterializesLazyDocumentAndRebindsSource},
 	{"image-operation-worker-supersedes-and-survives-failures", &TestImageOperationWorkerSupersedesAndSurvivesFailures},
 	{"picture-levels-store-round-trip", &TestPictureLevelsStoreRoundTrip},
+	{"picture-levels-store-multiline-path", &TestPictureLevelsStoreMultilinePath},
 	{"persistence-preserves-files-on-buffered-write-failure", &TestPersistencePreservesFilesWhenBufferedWriteFails},
 	{"persistence-worker-coalesces-pending-writes-and-drains-on-stop", &TestPersistenceWorkerCoalescesPendingWritesAndDrainsOnStop},
 	{"persistence-status-ownership-rejects-stale-and-moved-image-completion", &TestPersistenceStatusOwnershipRejectsStaleAndMovedImageCompletion},

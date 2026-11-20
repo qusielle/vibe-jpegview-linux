@@ -280,9 +280,11 @@ should normally be added to one of these focused modules and covered by the matc
   event-thread update phase; the renderer consumes its prepared paint plan without changing sampler
   state. It does not read back the renderer or retain another display-sized buffer.
 - `image_processing` and `image_processing_store`: bounded adjustment ranges, parameter identity,
-  pixel processing, the atomic native per-image levels database, and its backup/restore. The focused
-  `processing_recipe` module serializes one named adjustment preset per versioned JSON file; recipes
-  are validated before application and remain separate from per-image path keys and database restore.
+  pixel processing, the atomic native per-image levels database, and its backup/restore. The database
+  reader consumes each quoted path before reading its numeric fields so embedded newlines remain
+  part of the path. The focused `processing_recipe` module serializes one named adjustment preset
+  per versioned JSON file. Recipes are validated before application and remain separate from
+  per-image path keys and database restore.
   Recipe file reads and writes run through `FileOperationService`; completions carry recipe values to
   the event thread. Recipe dialogs pause playback, export their captured preset, and bind imports to
   the selected path, source key, and image-session generation that opened the dialog.
