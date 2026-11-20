@@ -7,14 +7,25 @@ TEMP_DIR=$(mktemp -d)
 trap 'rm -rf "$TEMP_DIR"' EXIT HUP INT TERM
 
 MOCK_BIN="$TEMP_DIR/bin"
-BUILD_DIR="$TEMP_DIR/build"
-APPDIR="$TEMP_DIR/appdir"
-LIB_DIR="$TEMP_DIR/libs"
+BUILD_DIR="$TEMP_DIR/build with spaces"
+APPDIR="$TEMP_DIR/appdir with spaces"
+LIB_DIR="$TEMP_DIR/runtime libraries"
 mkdir -p "$MOCK_BIN" "$BUILD_DIR" "$LIB_DIR"
 
 cat > "$MOCK_BIN/make" <<'EOF'
 #!/bin/sh
-exit 0
+set -eu
+for arg do
+	case "$arg" in
+		BUILD_DIR=*)
+			dir=${arg#BUILD_DIR=}
+			case "$dir" in *[[:space:]]*) exit 1 ;; esac
+			test "$(readlink -f -- "$dir")" = "$(readlink -f -- "$BUILD_DIR")"
+			exit
+			;;
+	esac
+done
+exit 1
 EOF
 cat > "$MOCK_BIN/patchelf" <<'EOF'
 #!/bin/sh
@@ -158,6 +169,7 @@ test -f "$APPDIR/usr/lib/libjpegview-test.so.1" || {
 	echo 'AppImage packaging stopped bundling an ordinary runtime dependency' >&2
 	exit 1
 }
+cmp "$LIB_DIR/libSDL2-2.0.so.0" "$APPDIR/usr/lib/libSDL2-2.0.so.0"
 test -L "$APPDIR/.DirIcon" || {
 	echo 'AppImage AppDir is missing the required .DirIcon link' >&2
 	exit 1

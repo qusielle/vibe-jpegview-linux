@@ -990,8 +990,11 @@ APPIMAGETOOL_ARGS=--appimage-extract-and-run \
 BUILD_DIR="$PWD/out/build" \
 APPDIR="$PWD/out/JPEGView-Linux.AppDir" \
 OUTPUT="$PWD/out/JPEGView-${VERSION}-x86_64.AppImage" \
-make -C linux appimage VERSION="$VERSION"
+sh linux/package-appimage.sh "$VERSION"
 ```
+
+The AppImage script accepts build and output directories containing spaces. For Debian packages,
+set `OUTPUT_DIR` to the desired destination when invoking `sh linux/package-deb.sh`.
 
 The AppDir includes an executable `AppRun`, one root desktop entry, a `.DirIcon`, and AppStream
 metainfo with screenshots. When the standard Ubuntu `desktop-file-utils` and `appstream` tools are

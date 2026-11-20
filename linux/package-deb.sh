@@ -38,6 +38,7 @@ case "$UBUNTU_VERSION" in
 esac
 
 mkdir -p "$OUTPUT_DIR"
+OUTPUT_DIR=$(CDPATH='' cd -- "$OUTPUT_DIR" && pwd)
 WORK_DIR=$(mktemp -d "$OUTPUT_DIR/.jpegview-deb.XXXXXX")
 trap 'rm -rf "$WORK_DIR"' EXIT
 
@@ -46,8 +47,7 @@ PACKAGE_ROOT="$WORK_DIR/package"
 BINARY="$BUILD_DIR/jpegview-linux"
 OUTPUT=${OUTPUT:-$OUTPUT_DIR/jpegview-linux_${VERSION}_ubuntu${UBUNTU_VERSION}_amd64.deb}
 
-make -C "$SCRIPT_DIR" BUILD_DIR="$BUILD_DIR" VERSION="$VERSION" \
-	SEVENZIP_SOURCE_ROOT="$SEVENZIP_SOURCE_ROOT" RAR_BACKEND_ROOT="$RAR_BACKEND_ROOT" all
+sh "$SCRIPT_DIR/build-package-binary.sh" "$BUILD_DIR" "$VERSION"
 
 SEVENZIP_PLUGIN=
 if [ -n "$SEVENZIP_SOURCE_ROOT" ]; then
@@ -104,16 +104,14 @@ Description: Fast, minimal native Linux image viewer
  JPEGView image viewing and processing on Linux.
 EOF
 
-SHLIBS_FILES="-e $BINARY"
+set -- "-e$BINARY"
 if [ -n "$SEVENZIP_PLUGIN" ]; then
-	SHLIBS_FILES="$SHLIBS_FILES -e $SEVENZIP_PLUGIN"
+	set -- "$@" "-e$SEVENZIP_PLUGIN"
 fi
 if [ -n "$RAR_PLUGIN" ]; then
-	SHLIBS_FILES="$SHLIBS_FILES -e $RAR_PLUGIN"
+	set -- "$@" "-e$RAR_PLUGIN"
 fi
-# The paths originate from the script and build directory, not from user input.
-# shellcheck disable=SC2086
-SHLIBS_OUTPUT=$(cd "$WORK_DIR/meta" && dpkg-shlibdeps -O $SHLIBS_FILES)
+SHLIBS_OUTPUT=$(cd "$WORK_DIR/meta" && dpkg-shlibdeps -O "$@")
 case "$SHLIBS_OUTPUT" in
 	shlibs:Depends=*) DEPENDS=${SHLIBS_OUTPUT#shlibs:Depends=} ;;
 	*)

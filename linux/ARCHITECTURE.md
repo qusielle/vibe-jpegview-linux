@@ -1471,6 +1471,11 @@ objects live under `build/obj/app` and `build/obj/tests`. Each compile emits a c
 `.d` file with transitive project-header dependencies; changing a header rebuilds only its users.
 Generated icon data is an explicit prerequisite of both icon objects.
 
+`build-package-binary.sh` builds the executable for the AppImage and Debian packaging scripts.
+When the build directory contains whitespace it creates a temporary symlink so GNU Make receives
+one target name per file. AppImage assembly reads resolved library paths from `ldd` one line at a
+time. Debian dependency discovery passes each executable or plugin path as a separate argument.
+
 Compile and link configuration stamps record the effective compiler, flags, optional codec setup,
 backend selection, and link libraries. Their recipes compare new contents before replacing the stamp,
 so unchanged configuration leaves object timestamps intact while a changed configuration invalidates

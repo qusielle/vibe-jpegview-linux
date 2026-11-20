@@ -18,8 +18,7 @@ RAR_SOURCE_ARCHIVE=${RAR_SOURCE_ARCHIVE:-}
 RAR_LICENSE_FILE=${RAR_LICENSE_FILE:-}
 APPIMAGE_UPDATE_INFORMATION=${APPIMAGE_UPDATE_INFORMATION:-}
 
-make -C "$SCRIPT_DIR" BUILD_DIR="$BUILD_DIR" VERSION="$VERSION" \
-	SEVENZIP_SOURCE_ROOT="$SEVENZIP_SOURCE_ROOT" RAR_BACKEND_ROOT="$RAR_BACKEND_ROOT" all
+sh "$SCRIPT_DIR/build-package-binary.sh" "$BUILD_DIR" "$VERSION"
 rm -rf "$APPDIR"
 mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib" "$APPDIR/usr/share/applications" \
 	"$APPDIR/usr/share/icons/hicolor/64x64/apps" "$APPDIR/usr/share/jpegview" \
@@ -82,44 +81,33 @@ else
 fi
 
 copy_runtime_dependencies() {
-	queue="$1"
-	seen="|"
-	while [ -n "$queue" ]; do
-		current=${queue%% *}
-		if [ "$queue" = "$current" ]; then queue=; else queue=${queue#* }; fi
-		case "$seen" in *"|$current|"*) continue ;; esac
-		seen="$seen$current|"
-		[ -f "$current" ] || continue
-		while IFS= read -r dependency; do
-			[ -n "$dependency" ] || continue
-			base=$(basename "$dependency")
-			case "$base" in
-				libc.so.*|libm.so.*|libdl.so.*|libpthread.so.*|librt.so.*|ld-linux*.so.*|linux-vdso.so.*|libstdc++.so.*|libgcc_s.so.*)
-					# Host graphics drivers (notably Mesa's software renderer) load
-					# into this process too. An older AppImage-bundled C++ runtime
-					# can prevent those host drivers from loading on newer systems.
-					continue
-					;;
-			esac
-			if [ ! -e "$APPDIR/usr/lib/$base" ]; then
-				cp -L "$dependency" "$APPDIR/usr/lib/$base"
-			fi
-			queue="$queue $dependency"
-		done <<EOF
-$(ldd "$current" 2>/dev/null | awk '$3 ~ /^\// {print $3} /^[[:space:]]*\// {print $1}')
+	# ldd lists the complete dependency tree, one resolved path per line.
+	while IFS= read -r dependency; do
+		[ -n "$dependency" ] || continue
+		base=${dependency##*/}
+		case "$base" in
+			libc.so.*|libm.so.*|libdl.so.*|libpthread.so.*|librt.so.*|ld-linux*.so.*|linux-vdso.so.*|libstdc++.so.*|libgcc_s.so.*)
+				# Host graphics drivers may require a newer C++ runtime.
+				continue ;;
+		esac
+		if [ ! -e "$APPDIR/usr/lib/$base" ]; then
+			cp -L -- "$dependency" "$APPDIR/usr/lib/$base"
+		fi
+	done <<EOF
+$(LC_ALL=C ldd "$1" 2>/dev/null | sed -nE '
+	s/^[[:space:]]*([^[:space:]]+[[:space:]]+=>[[:space:]]+)?(\/.*)[[:space:]]+\(0x[[:xdigit:]]+\)$/\2/p')
 EOF
-		done
 }
 
-SDL2_LIBRARY=${SDL2_LIBRARY:-}
-if [ -z "$SDL2_LIBRARY" ]; then
-	SDL2_LIBRARY=$(ldd "$BUILD_DIR/jpegview-linux" | awk '/libSDL2-2\.0\.so/ {print $3; exit}')
+copy_runtime_dependencies "$BUILD_DIR/jpegview-linux"
+if [ -n "${SDL2_LIBRARY:-}" ]; then
+	cp -L -- "$SDL2_LIBRARY" "$APPDIR/usr/lib/libSDL2-2.0.so.0"
+	copy_runtime_dependencies "$SDL2_LIBRARY"
 fi
-if [ -z "$SDL2_LIBRARY" ] || [ ! -f "$SDL2_LIBRARY" ]; then
+if [ ! -f "$APPDIR/usr/lib/libSDL2-2.0.so.0" ]; then
 	echo "Could not locate libSDL2. Set SDL2_LIBRARY=/path/to/libSDL2-2.0.so.0" >&2
 	exit 1
 fi
-copy_runtime_dependencies "$BUILD_DIR/jpegview-linux"
 
 # The system-font renderer is loaded on first use so processes that never draw
 # UI text do not pay Fontconfig/Pango startup cost. Its dependency is therefore

@@ -489,6 +489,7 @@ test-shell:
 	sh tests/docker_build_test.sh
 	sh tests/dockerfile_layer_order_test.sh
 	sh tests/appimage_runtime_test.sh
+	sh tests/deb_package_paths_test.sh
 	sh tests/retry_command_test.sh
 	bash -n release-assets.sh
 	bash tests/release_assets_test.sh
