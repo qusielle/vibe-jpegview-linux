@@ -145,6 +145,7 @@ they support.
    2× and hides the pointer beneath it. Wheel down/up grows/shrinks the lens; Ctrl+wheel changes
    its height, Alt+wheel its width, and Shift+wheel its magnification. Higher-resolution lens
    pixels are prepared asynchronously at low priority while the ordinary image remains responsive.
+   Returning to a lens size whose preparation was canceled requests those pixels again.
    Lens size and magnification persist between runs; the lens itself starts disabled each time. The
    Windows crop/selection workflow is also ported: source-pixel selections can be moved and resized
    independently of zoom, then cropped, copied, losslessly cropped from JPEG, or used to zoom the view.

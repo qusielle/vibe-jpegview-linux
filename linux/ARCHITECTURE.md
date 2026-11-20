@@ -482,6 +482,8 @@ should normally be added to one of these focused modules and covered by the matc
   completions wait as metadata until a slot is free. Consuming, promoting, canceling, or rejecting a
   result releases its reservation. Thus a paused renderer cannot let completed speculative pixels
   grow with the neighbor window.
+  Reselecting a canceled display key queues fresh work. The old worker retains its cancellation
+  token until it exits, then another worker can start the replacement for that key.
   Borrowed-image entries persist whenever needed to carry a temporary reservation through upload;
   performance tracing also tracks borrowed images without a reservation for byte diagnostics.
   Retirement deduplication uses the pending queue and active worker owner; the

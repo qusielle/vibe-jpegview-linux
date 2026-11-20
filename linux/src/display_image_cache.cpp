@@ -833,7 +833,16 @@ struct DisplayImageCache::Impl {
 			speculativeReservedBytes;
 	}
 
+	bool ActiveRequestWasCancelled(const DisplayImageCacheKey& key) const {
+		const auto found = inFlightCancellation.find(key);
+		if (found == inFlightCancellation.end()) return false;
+		const auto token = found->second.lock();
+		return token && token->load();
+	}
+
 	bool CanStart(const Work& work) const {
+		// A renewed request waits here until the canceled worker releases this key.
+		if (inFlightKeys.count(work.request.cacheKey)) return false;
 		if (!IsSpeculativeDisplayWork(work.foreground, work.request.workClass)) return true;
 		std::size_t bytes = 0;
 		return EstimateDisplayBytes(work.request, bytes) && CanReserveSpeculative(bytes);
@@ -1388,6 +1397,10 @@ struct DisplayImageCache::Impl {
 				inFlightKeys.erase(work.request.cacheKey);
 				inFlightPriorities.erase(work.request.cacheKey);
 				inFlightCancellation.erase(work.request.cacheKey);
+				if (cancellation && cancellation->load()) {
+					workerFailure = {WorkerFailureKind::Cancelled,
+						"display preparation was cancelled"};
+				}
 				if (workerFailure.Failed()) lastWorkerFailure = workerFailure;
 				Reservation reservation;
 				const auto activeReservation = inFlightReservations.find(work.request.cacheKey);
@@ -1409,15 +1422,16 @@ struct DisplayImageCache::Impl {
 					inFlightSelectionGenerations.erase(activeSelectionGeneration);
 				}
 				--activeWorkers;
-				const bool foreground = work.foreground ||
-					foregroundKeys.erase(work.request.cacheKey) != 0;
+				const bool foreground = foregroundKeys.erase(work.request.cacheKey) != 0 ||
+					work.foreground;
 				const bool stillCurrentForeground = !foreground ||
 					work.request.cacheKey == latestForegroundKey;
 				const auto desiredPriority = desiredPrefetchPriorities.find(work.request.cacheKey);
 				const std::size_t completionPriority = foreground ? 0 :
 					(desiredPriority == desiredPrefetchPriorities.end() ? work.request.priority :
 						desiredPriority->second);
-				bool publish = !stopping && sourceCurrentBeforePublish && stillCurrentForeground &&
+				bool publish = !stopping && !workerFailure.Failed() &&
+					sourceCurrentBeforePublish && stillCurrentForeground &&
 					work.epoch == epoch && image && image->cacheKey == currentKey &&
 					(foreground || desiredPrefetchKeys.find(work.request.cacheKey) !=
 						desiredPrefetchKeys.end());
@@ -1475,6 +1489,7 @@ struct DisplayImageCache::Impl {
 					QueueRetirement(std::move(image));
 					}
 					const bool terminalNearestRequest = !stopping && !publish &&
+						!queuedKeys.count(work.request.cacheKey) &&
 						effectiveWorkClass == PerfWorkClass::NearestNavigationNeighbor &&
 						work.epoch == epoch && desiredPrefetchKeys.find(
 							work.request.cacheKey) != desiredPrefetchKeys.end();
@@ -1695,10 +1710,8 @@ void DisplayImageCache::Request(const DisplayImageRequest& request) {
 		request.key != SerializeCacheKey(request.cacheKey)) return;
 	const DisplayImageCacheKey& cacheKey = request.cacheKey;
 	DisplayImageRequest foregroundRequest = request;
-	if (!foregroundRequest.cancellation) {
+	if (!foregroundRequest.cancellation || foregroundRequest.cancellation->load()) {
 		foregroundRequest.cancellation = std::make_shared<std::atomic<bool>>(false);
-	} else {
-		foregroundRequest.cancellation->store(false);
 	}
 	const PerfWorkClass foregroundWorkClass = request.workClass == PerfWorkClass::Unspecified ?
 		PerfWorkClass::ActiveImageSpread : request.workClass;
@@ -1769,7 +1782,8 @@ void DisplayImageCache::Request(const DisplayImageRequest& request) {
 		impl_->completed.push_front({cached->second.image, 0,
 			foregroundWorkClass, foregroundRequest.selectionGeneration,
 			false, 0, {}});
-		} else if (impl_->inFlightKeys.find(cacheKey) != impl_->inFlightKeys.end()) {
+		} else if (impl_->inFlightKeys.count(cacheKey) &&
+			!impl_->ActiveRequestWasCancelled(cacheKey)) {
 			impl_->foregroundKeys.insert(cacheKey);
 			impl_->inFlightPriorities[cacheKey] = 0;
 			impl_->inFlightWorkClasses[cacheKey] = foregroundWorkClass;
@@ -1792,7 +1806,6 @@ void DisplayImageCache::Request(const DisplayImageRequest& request) {
 			if (queued != impl_->queue.end()) {
 				Impl::Work promoted = std::move(*queued);
 				impl_->queue.erase(queued);
-				if (promoted.request.cancellation) promoted.request.cancellation->store(false);
 				promoted.foreground = true;
 				promoted.epoch = impl_->epoch;
 				promoted.request.workClass = foregroundWorkClass;
@@ -1847,10 +1860,8 @@ std::vector<std::string> DisplayImageCache::RequestBackgroundBatch(
 			}
 			const DisplayImageCacheKey& cacheKey = request.cacheKey;
 			DisplayImageRequest classifiedRequest = request;
-			if (!classifiedRequest.cancellation) {
+			if (!classifiedRequest.cancellation || classifiedRequest.cancellation->load()) {
 				classifiedRequest.cancellation = std::make_shared<std::atomic<bool>>(false);
-			} else {
-				classifiedRequest.cancellation->store(false);
 			}
 			const std::size_t priority = std::max<std::size_t>(1, request.priority);
 			if (classifiedRequest.workClass == PerfWorkClass::Unspecified) {
@@ -1892,7 +1903,8 @@ std::vector<std::string> DisplayImageCache::RequestBackgroundBatch(
 			}
 
 			const auto inFlight = impl_->inFlightPriorities.find(cacheKey);
-			if (inFlight != impl_->inFlightPriorities.end()) {
+			if (inFlight != impl_->inFlightPriorities.end() &&
+				!impl_->ActiveRequestWasCancelled(cacheKey)) {
 				if (priority <= inFlight->second) {
 					impl_->inFlightWorkClasses[cacheKey] = classifiedRequest.workClass;
 				}
@@ -1904,13 +1916,6 @@ std::vector<std::string> DisplayImageCache::RequestBackgroundBatch(
 					impl_->ReleaseSpeculative(reservation->second.bytes);
 					reservation->second = {};
 				}
-				const auto cancellation = impl_->inFlightCancellation.find(cacheKey);
-				const bool hasForegroundRetry =
-					impl_->pendingForegroundRetries.find(cacheKey) !=
-						impl_->pendingForegroundRetries.end();
-				if (!hasForegroundRetry && cancellation != impl_->inFlightCancellation.end()) {
-					if (const auto token = cancellation->second.lock()) token->store(false);
-				}
 				continue;
 			}
 
@@ -1920,7 +1925,9 @@ std::vector<std::string> DisplayImageCache::RequestBackgroundBatch(
 				if (queued->foreground) continue;
 				Impl::Work work = std::move(*queued);
 				impl_->queue.erase(queued);
-				if (work.request.cancellation) work.request.cancellation->store(false);
+				if (work.request.cancellation && work.request.cancellation->load()) {
+					work.request = classifiedRequest;
+				}
 				if (priority <= work.request.priority) {
 					work.request.workClass = classifiedRequest.workClass;
 				}
@@ -2120,15 +2127,6 @@ void DisplayImageCache::Prefetch(const std::vector<DisplayImageRequest>& request
 				impl_->desiredPrefetchKeys.insert(active.first);
 				impl_->desiredPrefetchPriorities[active.first] = keepForeground ? 0 :
 					(priority == impl_->inFlightPriorities.end() ? 1 : priority->second);
-				const bool hasForegroundRetry =
-					impl_->pendingForegroundRetries.find(active.first) !=
-						impl_->pendingForegroundRetries.end();
-				// Foreground promotion leaves a fresh request behind when the active
-				// speculative generation may already have observed cancellation. Do not
-				// revive that generation while preserving it through a prefetch update.
-				if (!hasForegroundRetry) {
-					if (const auto cancellation = active.second.lock()) cancellation->store(false);
-				}
 				continue;
 			}
 			const bool remainsDesired = std::any_of(prioritizedRequests.begin(),
@@ -2136,7 +2134,7 @@ void DisplayImageCache::Prefetch(const std::vector<DisplayImageRequest>& request
 					return request.cacheKey == active.first;
 				});
 			if (const auto cancellation = active.second.lock()) {
-				cancellation->store(!remainsDesired);
+				if (!remainsDesired) cancellation->store(true);
 			}
 		}
 		for (const Impl::Completion& completion : impl_->completed) {
@@ -2186,7 +2184,8 @@ void DisplayImageCache::Prefetch(const std::vector<DisplayImageRequest>& request
 				continue;
 			}
 			if (impl_->queuedKeys.find(cacheKey) != impl_->queuedKeys.end()) continue;
-			if (impl_->inFlightKeys.find(cacheKey) != impl_->inFlightKeys.end()) {
+			if (impl_->inFlightKeys.count(cacheKey) &&
+				!impl_->ActiveRequestWasCancelled(cacheKey)) {
 				if (impl_->foregroundKeys.find(cacheKey) == impl_->foregroundKeys.end()) {
 					impl_->inFlightPriorities[cacheKey] = std::min(
 						impl_->inFlightPriorities[cacheKey], requestPriority);

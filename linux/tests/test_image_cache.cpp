@@ -2773,6 +2773,54 @@ void TestDisplayCacheCanceledSpreadStaysCanceledAcrossEmptyPrefetch() {
 		"empty prefetch resurrected explicitly canceled in-flight active-spread display work");
 }
 
+void TestDisplayCacheRenewsCanceledBackgroundRequest() {
+	TemporaryDirectory temporary;
+	const fs::path filename = temporary.path() / "reselected.png";
+	WriteText(filename, "display source");
+	for (const bool usePrefetch : {false, true}) {
+		auto request = jpegview_linux::MakeDisplayImageRequest(
+			filename, DisplayCacheTestImage(4, 4), 0, 2, 2, false, 1);
+		request.workClass = usePrefetch ? jpegview_linux::PerfWorkClass::NearestNavigationNeighbor :
+			jpegview_linux::PerfWorkClass::FocusedPreview;
+		request.cancellation = std::make_shared<std::atomic<bool>>(false);
+		std::mutex mutex;
+		std::condition_variable changed;
+		int calls = 0;
+		bool release = false;
+		jpegview_linux::DisplayImageCache cache(64, 2,
+			[&](const jpegview_linux::DisplayImageRequest& active) {
+				std::unique_lock<std::mutex> lock(mutex);
+				if (++calls == 1) {
+					changed.notify_all();
+					changed.wait(lock, [&] { return release; });
+					return jpegview_linux::DisplayImageCache::ImagePtr{};
+				}
+				return DisplayCachePreparedTestImage(active);
+			});
+		ScopedConditionRelease releaseOnExit(mutex, changed, release);
+		cache.RequestBackground(request);
+		{
+			std::unique_lock<std::mutex> lock(mutex);
+			Expect(changed.wait_for(lock, std::chrono::seconds(2), [&] { return calls != 0; }),
+				"background request did not enter the processor");
+		}
+		cache.CancelBackground(request.key);
+		if (usePrefetch) cache.Prefetch({request});
+		else cache.RequestBackground(request);
+		Expect(request.cancellation->load(), "renewing work revived the canceled token");
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			release = true;
+		}
+		changed.notify_all();
+		Expect(cache.WaitUntilIdle(std::chrono::seconds(2)), "renewed display work stalled");
+		const auto ready = cache.TakeCompletedWithMetadata(2);
+		Expect(calls == 2 && ready.size() == 1 && ready.front().image &&
+			ready.front().image->key == request.key && ready.front().workClass == request.workClass &&
+			cache.TakeFailedCompletions().empty(), "renewed display request lost its result");
+	}
+}
+
 void TestWorkBatchGateSerializesDeactivateAndPublish() {
 	jpegview_linux::WorkBatchGate delayedGate;
 	std::mutex delayedMutex;
@@ -6440,6 +6488,7 @@ const TestCase kTests[] = {
 	{"display-cache-prefetch-preserves-active-foreground", &TestDisplayImageCachePrefetchPreservesActiveForeground},
 	{"display-cache-empty-prefetch-preserves-foreground-and-spread", &TestDisplayImageCacheEmptyPrefetchPreservesForegroundAndSpread},
 	{"display-cache-cancelled-spread-stays-cancelled-across-empty-prefetch", &TestDisplayCacheCanceledSpreadStaysCanceledAcrossEmptyPrefetch},
+	{"display-cache-renews-canceled-background-request", &TestDisplayCacheRenewsCanceledBackgroundRequest},
 	{"display-cache-promoted-spread-survives-paused-prefetch", &TestDisplayImageCachePromotedSpreadSurvivesPause},
 	{"active-spread-decode-demand-gates-background-work", &TestActiveSpreadDecodeDemandGatesBackgroundWork},
 	{"active-spread-admission-proceeds-during-foreground-pending", &TestActiveSpreadAdmissionDuringForegroundPending},
