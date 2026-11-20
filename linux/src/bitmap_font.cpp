@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <limits>
 
 namespace jpegview_linux {
 namespace {
@@ -70,11 +71,10 @@ bool TerminusBitmapCanRender(std::string_view text) {
 
 int TerminusBitmapTextWidth(std::string_view text, int pixelSize, int scale) {
 	if (text.empty() || scale <= 0) return 0;
-	int width = 0;
-	for (unsigned char character : text) {
-		width += TerminusBitmapGlyph(character, pixelSize).advance * scale;
-	}
-	return width;
+	const unsigned int advance = TerminusBitmapFont(pixelSize).glyphs[0].advance;
+	const std::size_t limit = std::numeric_limits<int>::max();
+	if (text.size() > limit / scale / advance) return std::numeric_limits<int>::max();
+	return static_cast<int>(text.size() * advance * scale);
 }
 
 } // namespace jpegview_linux

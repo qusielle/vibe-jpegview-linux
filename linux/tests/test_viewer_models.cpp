@@ -4712,6 +4712,8 @@ void TestSystemFontResolutionAndUnicodeRendering() {
 			const jpegview_linux::BitmapFontGlyph& glyph =
 				jpegview_linux::TerminusBitmapGlyph(static_cast<unsigned char>(character),
 					strike->pixelSize);
+			Expect(glyph.advance > 0 && glyph.advance == strike->glyphs[0].advance,
+				"bitmap width calculation requires fixed positive advances in every strike");
 			const std::size_t glyphPixelCount =
 				static_cast<std::size_t>(glyph.width) * glyph.height;
 			Expect(glyphPixelCount > 0 && glyph.pixelOffset + glyphPixelCount <= strike->pixelCount,
@@ -4721,6 +4723,11 @@ void TestSystemFontResolutionAndUnicodeRendering() {
 				[](std::uint8_t value) { return value == 0 || value == 255; }),
 				"embedded Terminus strike contains antialiased pixels");
 		}
+		Expect(jpegview_linux::TerminusBitmapTextWidth("AB?", strike->pixelSize, 2) ==
+			6 * strike->glyphs[0].advance &&
+			jpegview_linux::TerminusBitmapTextWidth("AB?", strike->pixelSize,
+				std::numeric_limits<int>::max()) == std::numeric_limits<int>::max(),
+			"scaled bitmap text width did not preserve its representable range");
 	}
 	const std::uint8_t expectedAdvance = uppercase.advance;
 	for (unsigned int character = 32; character <= 126; ++character) {

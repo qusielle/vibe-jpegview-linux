@@ -762,7 +762,9 @@ should normally be added to one of these focused modules and covered by the matc
 - `system_font` and `bitmap_font`: desktop-font discovery, UTF-8 shaping, measurement, rasterization,
   and exact embedded-glyph ink bounds for crisp renderer overlays such as menu mnemonics. The
   size-indexed atlas contains each real monochrome Terminus bitmap strike as a separate array, so
-  glyph offsets remain bounded and no scaled outline glyphs are introduced. `ui_font_settings`
+  glyph offsets remain bounded and no scaled outline glyphs are introduced. Bitmap widths use
+  the strike's fixed advance multiplied by the byte count of the printable ASCII label.
+  `ui_font_settings`
   resolves automatic pixel sizes from SDL display DPI and exposes only real strikes in bitmap mode;
   system mode uses Pango for ASCII and Unicode at the selected pixel size. Viewer refreshes this
   configuration on startup and display moves, while `TextRenderer` drops cached font textures when
