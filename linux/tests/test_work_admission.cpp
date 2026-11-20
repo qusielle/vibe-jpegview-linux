@@ -2382,7 +2382,9 @@ void TestArchiveTraversalYieldReleasesAdmission() {
 		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
 		while (!worker.IsYieldingForForeground() &&
 			std::chrono::steady_clock::now() < deadline) {
-			std::this_thread::yield();
+			// The scan worker runs at nice 19. A runnable polling thread can
+			// starve it when both threads share a single CPU.
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
 		}
 		return worker.IsYieldingForForeground();
 	};
@@ -2392,7 +2394,7 @@ void TestArchiveTraversalYieldReleasesAdmission() {
 		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(8);
 		while (results.empty() && std::chrono::steady_clock::now() < deadline) {
 			results = worker.TakeReady();
-			if (results.empty()) std::this_thread::yield();
+			if (results.empty()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
 		}
 		if (results.size() != 1 || results.front().generation != generation ||
 			!results.front().prepared.completed ||
@@ -2449,7 +2451,7 @@ void TestArchiveTraversalYieldReleasesAdmission() {
 			scanGateStayedSet = true;
 			break;
 		}
-		std::this_thread::yield();
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
 	}
 	const bool scanResultWithheld = scanner.TakeReady().empty();
 	if (!scanForegroundAdmittedBeforeClear) {
@@ -2499,7 +2501,7 @@ void TestArchiveTraversalYieldReleasesAdmission() {
 			summaryGateStayedSet = true;
 			break;
 		}
-		std::this_thread::yield();
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
 	}
 	const bool summaryResultWithheld = summaryLoader.TakeReady().empty();
 	if (!summaryForegroundAdmittedBeforeClear) {
@@ -2515,7 +2517,7 @@ void TestArchiveTraversalYieldReleasesAdmission() {
 	const auto summaryDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(8);
 	while (summaryResults.empty() && std::chrono::steady_clock::now() < summaryDeadline) {
 		summaryResults = summaryLoader.TakeReady();
-		if (summaryResults.empty()) std::this_thread::yield();
+		if (summaryResults.empty()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
 	}
 	const bool summaryRepublishedComplete = summaryResults.size() == 1 &&
 		summaryResults.front().generation == summaryGeneration &&
