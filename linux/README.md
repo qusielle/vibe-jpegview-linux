@@ -586,8 +586,9 @@ they support.
     resize, batch operations, archive sources, and desktop applications.
     The core suite is split into selectable subsystem suites, and Make tracks C++ header dependencies
     so an incremental change recompiles affected objects instead of invoking one compiler over the
-    whole program. Application, test, and sanitizer objects use separate build trees. Shell and
-    sanitizer targets supplement the regular suites. Docker builds use distro codec packages where
+    whole program. Application, test, and sanitizer objects use separate build trees.
+    `make -C linux test-shell` checks each script with its declared shell before running the
+    packaging tests and optional ShellCheck pass. Docker builds use distro codec packages where
     available and build only codecs missing from that Ubuntu release; independent codec stages and
     the viewer/tests compile in parallel.
 
