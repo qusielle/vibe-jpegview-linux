@@ -239,6 +239,10 @@ else
 fi
 
 if [ -n "$APPIMAGE_TOOL" ]; then
+	case "$APPIMAGE_TOOL" in
+		/*) ;;
+		*/*) APPIMAGE_TOOL="$PWD/$APPIMAGE_TOOL" ;;
+	esac
 	# Set APPIMAGETOOL_ARGS=--appimage-extract-and-run when FUSE is unavailable.
 	set --
 	if [ -n "${APPIMAGETOOL_ARGS:-}" ]; then
@@ -247,7 +251,7 @@ if [ -n "$APPIMAGE_TOOL" ]; then
 	if [ -n "$APPIMAGE_UPDATE_INFORMATION" ]; then
 		set -- "$@" -u "$APPIMAGE_UPDATE_INFORMATION"
 	fi
-	# zsyncmake writes its sidecar in the working directory, beside this output.
+	# zsyncmake records the basename and writes the sidecar in the working directory.
 	output_directory=$(dirname -- "$OUTPUT")
 	output_filename=$(basename -- "$OUTPUT")
 	mkdir -p -- "$output_directory"
@@ -255,13 +259,34 @@ if [ -n "$APPIMAGE_TOOL" ]; then
 	appdir_absolute=$(cd -- "$APPDIR" && pwd)
 	set -- "$@" "$appdir_absolute" "$output_filename"
 	(
-		cd -- "$output_directory"
+		staging=$(mktemp -d "$output_directory/.jpegview-appimage.XXXXXX")
+		trap 'rm -rf -- "$staging"' EXIT
+		cd -- "$staging"
 		ARCH=x86_64 "$APPIMAGE_TOOL" "$@"
-	)
-	if [ -n "$APPIMAGE_UPDATE_INFORMATION" ] && [ ! -f "$OUTPUT.zsync" ]; then
-		echo "appimagetool did not create the requested update file: $OUTPUT.zsync" >&2
+		test -f "$output_filename"
+		if [ -n "$APPIMAGE_UPDATE_INFORMATION" ]; then
+			if [ ! -f "$output_filename.zsync" ]; then
+				echo "appimagetool did not create the requested update file: $output_filename.zsync" >&2
+				exit 1
+			fi
+		fi
+		# Publish the image last. If its rename fails, restore its old update metadata.
+		sidecar="$output_directory/$output_filename.zsync"
+		backup=$(mktemp -d "$staging/.previous.XXXXXX")
+		if [ -e "$sidecar" ] || [ -L "$sidecar" ]; then
+			[ ! -d "$sidecar" ] && mv -T -- "$sidecar" "$backup/sidecar" || exit 1
+		fi
+		if { [ -z "$APPIMAGE_UPDATE_INFORMATION" ] || mv -T -- "$output_filename.zsync" "$sidecar"; } &&
+				mv -T -- "$output_filename" "$output_directory/$output_filename"; then
+			exit 0
+		fi
+		if [ -e "$backup/sidecar" ] || [ -L "$backup/sidecar" ]; then
+			mv -T -- "$backup/sidecar" "$sidecar"
+		else
+			rm -f -- "$sidecar"
+		fi
 		exit 1
-	fi
+	)
 	printf 'Created %s\n' "$OUTPUT"
 	if command -v sha256sum >/dev/null 2>&1; then sha256sum "$OUTPUT"; fi
 	exit 0

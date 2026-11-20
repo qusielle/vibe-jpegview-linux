@@ -79,6 +79,8 @@ fi
 EOF
 chmod 755 "$BUILD_DIR/jpegview-linux"
 
+printf '%s\n' previous-image > "$TEMP_DIR/test.AppImage"
+printf '%s\n' previous-sidecar > "$TEMP_DIR/test.AppImage.zsync"
 APPIMAGE_TEST_LIB_DIR="$LIB_DIR" \
 APPIMAGE_TEST_ICON="$REPO_DIR/linux/screenshots/main-window-panels.png" \
 APPIMAGE_TEST_TOOL_LOG="$TEMP_DIR/appimagetool-arguments" \
@@ -93,6 +95,8 @@ WEBP_LIBRARY=/nonexistent/libwebp.so \
 APPIMAGETOOL="$MOCK_BIN/appimagetool" \
 	sh "$REPO_DIR/linux/package-appimage.sh" 1.0.0 >/dev/null
 
+test -f "$TEMP_DIR/test.AppImage"
+test ! -e "$TEMP_DIR/test.AppImage.zsync"
 if grep -Fqx 'ARG<-u>' "$TEMP_DIR/appimagetool-arguments"; then
 	echo 'Default AppImage packaging unexpectedly embedded update information' >&2
 	exit 1
@@ -128,6 +132,8 @@ grep -Fqx 'ARG<-u>' "$TEMP_DIR/appimagetool-update-arguments"
 grep -Fqx "ARG<$update_information>" "$TEMP_DIR/appimagetool-update-arguments"
 grep -Fqx 'ARG<test-update.AppImage>' "$TEMP_DIR/appimagetool-update-arguments"
 
+printf '%s\n' previous-image > "$TEMP_DIR/test-missing-zsync.AppImage"
+printf '%s\n' previous-sidecar > "$TEMP_DIR/test-missing-zsync.AppImage.zsync"
 if APPIMAGE_TEST_LIB_DIR="$LIB_DIR" \
 	APPIMAGE_TEST_ICON="$REPO_DIR/linux/screenshots/main-window-panels.png" \
 	APPIMAGE_TEST_TOOL_LOG="$TEMP_DIR/appimagetool-missing-zsync-arguments" \
@@ -145,6 +151,8 @@ if APPIMAGE_TEST_LIB_DIR="$LIB_DIR" \
 	echo 'AppImage packaging accepted update metadata without a generated zsync file' >&2
 	exit 1
 fi
+grep -Fxq previous-image "$TEMP_DIR/test-missing-zsync.AppImage"
+grep -Fxq previous-sidecar "$TEMP_DIR/test-missing-zsync.AppImage.zsync"
 
 test -f "$APPDIR/usr/lib/libjpegview-test.so.1" || {
 	echo 'AppImage packaging stopped bundling an ordinary runtime dependency' >&2

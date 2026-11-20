@@ -1009,7 +1009,9 @@ The release build obtains this metadata from `release-assets.sh`; ordinary local
 not point at the public release channel. To create an updateable local build intentionally, set
 `APPIMAGE_UPDATE_INFORMATION` to a supported AppImage update-information value and ensure
 `appimagetool` plus `zsyncmake` are available. Packaging fails if update metadata is requested but
-the matching `.zsync` file was not generated.
+the matching `.zsync` file was not generated, even if the output directory already contains a
+sidecar from an earlier build. In that case the previous image and sidecar remain available.
+Rebuilding the same filename with updates disabled removes its obsolete sidecar on success.
 
 The resulting AppImage still relies on the host kernel, glibc-compatible userspace, and a
 working X11 or Wayland display server. SDL and codec dependencies are carried with the artifact,
