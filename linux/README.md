@@ -919,6 +919,9 @@ font discovered from XFCE, GTK, xsettingsd, or KDE configuration. Set `JPEGVIEW_
 description such as `Sans` to override desktop discovery; the selected automatic or fixed UI pixel
 size controls both system-font text and bitmap-mode Unicode fallback.
 
+Run `jpegview-linux --font-license` to print the embedded font's copyright notices and SIL Open
+Font License 1.1. This also works with the standalone binary and AppImage.
+
 The main image title is controlled by `window_title_pattern` in `settings.conf`, or by **Window title
 pattern** under Advanced configuration → Appearance. Its default, `[%p] %f (%m) - %a`, preserves the
 existing layout, such as `[1/20] filename.jpg (1920x1080, 2.5 MB) - JPEGView`; `%p` shows both visible

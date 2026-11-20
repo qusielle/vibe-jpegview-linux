@@ -773,7 +773,9 @@ should normally be added to one of these focused modules and covered by the matc
   configuration on startup and display moves, while `TextRenderer` drops cached font textures when
   its configuration revision changes. The SDL adapter creates printable-ASCII bitmap-font textures
   with nearest-neighbor sampling while keeping best-quality sampling for image textures, preventing
-  filtering from adding pixels to blank glyph cells.
+  filtering from adding pixels to blank glyph cells. Make embeds
+  `third_party/terminus-font-license.txt` for the entrypoint's `--font-license` option so the
+  attribution and full license travel with the executable in every distribution.
 - `app_icon`: extraction of the application icon embedded from the upstream ICO resource.
 - `batch_copy`: pattern expansion, previews, and pure dialog focus/selection/scroll transitions.
 - `desktop_applications`: freedesktop application discovery and command planning. An expanded

@@ -16,3 +16,7 @@ GNU General Public License for more details.
 
 You should have received a copy of the GNU General Public License 
 along with this program; if not, see <https://www.gnu.org/licenses>.
+
+The Linux viewer embeds bitmap glyphs from Terminus TTF 4.47.0 under the
+SIL Open Font License 1.1. For copyright notices and the full font license,
+see linux/third_party/terminus-font-license.txt or run jpegview-linux --font-license.

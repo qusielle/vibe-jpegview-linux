@@ -170,6 +170,8 @@ TEST_FIXTURE_FILES := \
 	tests/rar_test_fixtures.h
 ICON_SOURCE := ../src/JPEGView/res/JPEGView.ico
 GENERATED_ICON_HEADER := $(BUILD_DIR)/jpegview_icon_data.h
+FONT_LICENSE := third_party/terminus-font-license.txt
+FONT_LICENSE_HEADER := $(BUILD_DIR)/terminus_font_license.h
 BUILD_INFO_HEADER := $(BUILD_DIR)/build-info.h
 ARCHIVE_FIXTURE_WRITER := $(BUILD_DIR)/write-7z-fixture
 RAR_FIXTURE_WRITER := $(BUILD_DIR)/write-rar-fixture
@@ -317,8 +319,13 @@ $(GENERATED_ICON_HEADER): $(ICON_SOURCE) embed-icon.sh
 	@mkdir -p "$(BUILD_DIR)"
 	./embed-icon.sh "$(ICON_SOURCE)" "$@"
 
+$(FONT_LICENSE_HEADER): $(FONT_LICENSE)
+	@mkdir -p "$(BUILD_DIR)"
+	@{ printf '%s' 'constexpr char kTerminusFontLicense[] = R"OFL('; \
+		cat "$<" && printf '%s\n' ')OFL";'; } > "$@.tmp" && mv "$@.tmp" "$@"
+
 $(APP_MAIN_OBJECT): APP_EXTRA_CPPFLAGS := -include "$(BUILD_INFO_HEADER)"
-$(APP_MAIN_OBJECT): $(BUILD_INFO_HEADER)
+$(APP_MAIN_OBJECT): $(BUILD_INFO_HEADER) $(FONT_LICENSE_HEADER)
 $(APP_ICON_OBJECT) $(TEST_ICON_OBJECT): $(GENERATED_ICON_HEADER)
 
 $(APP_OBJECT_DIR)/%.o: %.cpp $(APP_COMPILE_CONFIG_STAMP) $(MAKEFILE_LIST)
@@ -458,6 +465,7 @@ $(PENDING_ANIMATION_FRAME_BARRIER): tests/pending_animation_frame_barrier.c
 
 test-ui: $(TARGET) $(ARCHIVE_FIXTURE_WRITER) $(RAR_FIXTURE_WRITER) \
 	$(GPS_EXIF_FIXTURE_WRITER) $(PENDING_ANIMATION_FRAME_BARRIER)
+	$(TARGET) --font-license | cmp - "$(FONT_LICENSE)"
 	@version_output=$$($(TARGET) --version); \
 	expected_version="JPEGView Linux $(VERSION)"; \
 	if [ "$$version_output" != "$$expected_version" ]; then \

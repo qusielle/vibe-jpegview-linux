@@ -64,6 +64,7 @@
 #include "recent_files.h"
 #include "system_font.h"
 #include "bitmap_font.h"
+#include "terminus_font_license.h"
 #include "spectrum_model.h"
 #include "desktop_association.h"
 #include "perf_diagnostics.h"
@@ -16866,6 +16867,7 @@ void PrintUsage(const char* program) {
 		<< "  --decode-check     Decode inputs and exit (useful for CI)\n"
 		<< "  --export-app-icon FILE  Export the embedded JPEGView icon as PNG\n"
 		<< "  --version          Show the build version\n"
+		<< "  --font-license     Show the embedded bitmap font license\n"
 		<< "  --help             Show this help\n\n"
 		<< "Controls: Right/Left navigate, Up/Down rotate, mouse wheel up/down navigates previous/next, Ctrl+mouse wheel zooms, left-drag pans, drop files to open,\n"
 		<< "          Space toggles fit/actual by default; spacebar_navigates_images=1 maps Space/Shift+Space to next/previous, Enter fits, 0 fits,\n"
@@ -16888,6 +16890,10 @@ int main(int argc, char** argv) {
 	std::vector<std::string> inputs;
 	for (int argument = 1; argument < argc; ++argument) {
 		const std::string value = argv[argument];
+		if (value == "--font-license") {
+			std::cout << kTerminusFontLicense;
+			return 0;
+		}
 		if (value == "--version") {
 			std::cout << "JPEGView Linux " << JPEGVIEW_APP_VERSION << '\n';
 			return 0;
