@@ -10815,15 +10815,6 @@ private:
 		return jpegview_linux::BuildContextMenu(state, advancedOptions);
 	}
 
-	std::string MenuLabel(const MenuItem& item) const {
-		if (item.checked) return std::string("[X] ") + item.label;
-		return item.label;
-	}
-
-	std::string MenuShortcut(const MenuItem& item) const {
-		return item.shortcut;
-	}
-
 	void TickOpenWithDiscovery() {
 		if (!contextMenuOpen_ || !contextMenuAdvancedOptions_) return;
 		const fs::path source = fileList_.Empty() || clipboardMode_ ? fs::path{} : fileList_.Current();
@@ -10857,71 +10848,33 @@ private:
 		return !item.separator && item.command != 0 && item.enabled;
 	}
 
-	std::vector<ContextMenuColumn> ContextMenuColumns() const {
-		int windowHeight = 0;
-		SDL_GetWindowSize(window_, nullptr, &windowHeight);
-		const std::vector<jpegview_linux::MenuColumn> layout = jpegview_linux::LayoutMenuColumns(
-			contextMenuItems_, windowHeight - 2 *
-				(kContextMenuVerticalPadding + kContextMenuWindowInset),
-			ContextMenuRowHeight(), kContextMenuSeparatorHeight);
-		std::vector<ContextMenuColumn> columns;
-		columns.reserve(layout.size());
-		for (const jpegview_linux::MenuColumn& source : layout) {
-			columns.push_back({source.begin, source.end, 0, 260, source.height});
-		}
-
-		int columnX = 0;
-		for (ContextMenuColumn& column : columns) {
-			for (std::size_t index = column.begin; index < column.end; ++index) {
-				const MenuItem& item = contextMenuItems_[index];
-				if (item.separator) continue;
-				const int labelWidth = TextWidth(MenuLabel(item), kUiTextScale);
-				const int shortcutWidth = TextWidth(MenuShortcut(item), kUiTextScale);
-				column.width = std::max(column.width,
-					labelWidth + shortcutWidth + (shortcutWidth > 0 ? 40 : 24));
-			}
-			column.x = columnX;
-			columnX += column.width + 1;
-		}
-		return columns;
-	}
-
-	SDL_Rect ContextMenuRect() const {
+	void RepositionContextMenuToFit() {
 		int windowWidth = 0;
 		int windowHeight = 0;
 		SDL_GetWindowSize(window_, &windowWidth, &windowHeight);
-		const std::vector<ContextMenuColumn> columns = ContextMenuColumns();
+		contextMenuLayout_ = jpegview_linux::MeasureContextMenu(contextMenuItems_, UiFont(),
+			windowHeight - 2 * (kContextMenuVerticalPadding + kContextMenuWindowInset),
+			ContextMenuRowHeight(), kContextMenuSeparatorHeight);
 		int width = 0;
 		int contentHeight = 0;
-		for (const ContextMenuColumn& column : columns) {
+		for (const ContextMenuColumn& column : contextMenuLayout_.columns) {
 			width = std::max(width, column.x + column.width);
 			contentHeight = std::max(contentHeight, column.height);
 		}
 		const int height = contentHeight + 2 * kContextMenuVerticalPadding;
 		int x = contextMenuX_;
 		int y = contextMenuY_;
-		if (!contextMenuPositionLocked_) {
-			if (x + width > windowWidth) x = windowWidth - width - kContextMenuWindowInset;
-			if (y + height > windowHeight) y = windowHeight - height - kContextMenuWindowInset;
-			x = std::max(kContextMenuWindowInset, x);
-			y = std::max(kContextMenuWindowInset, y);
-		}
-		return SDL_Rect{x, y, width, height};
-	}
-
-	void RepositionContextMenuToFit() {
-		contextMenuPositionLocked_ = false;
-		const SDL_Rect fittedMenu = ContextMenuRect();
-		contextMenuX_ = fittedMenu.x;
-		contextMenuY_ = fittedMenu.y;
-		contextMenuPositionLocked_ = true;
+		if (x + width > windowWidth) x = windowWidth - width - kContextMenuWindowInset;
+		if (y + height > windowHeight) y = windowHeight - height - kContextMenuWindowInset;
+		contextMenuX_ = std::max(kContextMenuWindowInset, x);
+		contextMenuY_ = std::max(kContextMenuWindowInset, y);
+		contextMenuRect_ = {contextMenuX_, contextMenuY_, width, height};
 	}
 
 	int ContextMenuItemAt(int x, int y) const {
-		const SDL_Rect menu = ContextMenuRect();
+		const SDL_Rect menu = contextMenuRect_;
 		if (!PointInRect(x, y, menu)) return -1;
-		const std::vector<ContextMenuColumn> columns = ContextMenuColumns();
-		for (const ContextMenuColumn& column : columns) {
+		for (const ContextMenuColumn& column : contextMenuLayout_.columns) {
 			const int columnLeft = menu.x + column.x;
 			if (x < columnLeft || x >= columnLeft + column.width) continue;
 			int itemTop = menu.y + kContextMenuVerticalPadding;
@@ -10979,10 +10932,10 @@ private:
 		contextMenuOpen_ = false;
 		contextMenuAdvancedOptions_ = false;
 		contextMenuCropOnly_ = false;
-		contextMenuPositionLocked_ = false;
 		menuSelected_ = -1;
 		contextMenuRightKeyDown_ = false;
 		contextMenuItems_.clear();
+		contextMenuLayout_ = {};
 		SDL_GetMouseState(&lastMouseX_, &lastMouseY_);
 		UpdateNavigationPanelVisibility(lastMouseX_, lastMouseY_);
 		// Some SDL2 backends can leave a single stale pixel from the last
@@ -10996,8 +10949,7 @@ private:
 			menuSelected_ = jpegview_linux::NextMenuSelection(contextMenuItems_, menuSelected_, direction);
 			return;
 		}
-		const std::vector<ContextMenuColumn> columns = ContextMenuColumns();
-		for (const ContextMenuColumn& column : columns) {
+		for (const ContextMenuColumn& column : contextMenuLayout_.columns) {
 			if (static_cast<std::size_t>(menuSelected_) < column.begin ||
 				static_cast<std::size_t>(menuSelected_) >= column.end) continue;
 			menuSelected_ = jpegview_linux::NextMenuSelectionInColumn(contextMenuItems_,
@@ -11007,7 +10959,7 @@ private:
 	}
 
 	void MoveContextMenuSelectionAcrossColumns(int direction) {
-		const std::vector<ContextMenuColumn> columns = ContextMenuColumns();
+		const auto& columns = contextMenuLayout_.columns;
 		std::vector<jpegview_linux::MenuColumn> layout;
 		layout.reserve(columns.size());
 		for (const ContextMenuColumn& column : columns) {
@@ -11046,7 +10998,7 @@ private:
 		if (item >= 0) {
 			menuSelected_ = item;
 			ActivateContextMenuSelection(running);
-		} else if (!PointInRect(lastMouseX_, lastMouseY_, ContextMenuRect())) {
+		} else if (!PointInRect(lastMouseX_, lastMouseY_, contextMenuRect_)) {
 			MoveContextMenuSelectionAcrossColumns(1);
 		}
 	}
@@ -15739,9 +15691,7 @@ private:
 
 	void RenderContextMenu() {
 		if (!contextMenuOpen_) return;
-		const SDL_Rect menu = ContextMenuRect();
-		const std::vector<ContextMenuColumn> columns = ContextMenuColumns();
-		contextMenuRenderer_.Render(contextMenuItems_, columns, menu, menuSelected_,
+		contextMenuRenderer_.Render(contextMenuItems_, contextMenuLayout_, contextMenuRect_, menuSelected_,
 			ContextMenuRowHeight(), kContextMenuSeparatorHeight, kContextMenuVerticalPadding);
 	}
 
@@ -15792,7 +15742,13 @@ private:
 					event.window.event == SDL_WINDOWEVENT_RESIZED ||
 					event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED ||
 					event.window.event == SDL_WINDOWEVENT_DISPLAY_CHANGED)) {
+				const auto revision = UiFont().ConfigurationRevision();
 				RefreshUiFontConfiguration();
+				if (contextMenuOpen_ && (UiFont().ConfigurationRevision() != revision ||
+					event.window.event == SDL_WINDOWEVENT_RESIZED ||
+					event.window.event == SDL_WINDOWEVENT_SIZE_CHANGED)) {
+					RepositionContextMenuToFit();
+				}
 			}
 			if (diagnostics.Enabled()) {
 				switch (event.type) {
@@ -16781,7 +16737,6 @@ private:
 	bool contextMenuOpen_ = false;
 	bool contextMenuAdvancedOptions_ = false;
 	bool contextMenuCropOnly_ = false;
-	bool contextMenuPositionLocked_ = false;
 	bool contextMenuNeedsCleanFrame_ = false;
 	bool renderContextMenuNeedsCleanFrame_ = false;
 	bool contextMenuRightKeyDown_ = false;
@@ -16790,6 +16745,8 @@ private:
 	int contextMenuY_ = 0;
 	int menuSelected_ = -1;
 	std::vector<MenuItem> contextMenuItems_;
+	jpegview_linux::ContextMenuLayout contextMenuLayout_;
+	SDL_Rect contextMenuRect_{};
 	std::unordered_map<jpegview_linux::SourceKey, ThumbnailTextureEntry,
 		jpegview_linux::SourceKeyHash> thumbnailTextureCache_;
 	std::unordered_set<jpegview_linux::SourceKey,

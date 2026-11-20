@@ -592,6 +592,8 @@ should normally be added to one of these focused modules and covered by the matc
   catalog before compact filtering so commands shared by both views keep the same letter and
   underline position. Open With results and the compact-only “Show Advanced Options” row receive
   their letters after built-in commands, so installed applications cannot change shared shortcuts.
+  The context-menu renderer measures labels, shortcuts, and underlines when the menu contents,
+  window size, or font changes. Hit testing and painting share the prepared subcolumn geometry.
 - `playback_scheduler`: wrap-safe animation, movie, and slideshow timing expressed as Viewer actions.
   Animation and Movie deadlines use optional state so tick zero remains a valid wrapped deadline.
   It tracks explicit user freeze separately from image readiness and temporary modal suppression.

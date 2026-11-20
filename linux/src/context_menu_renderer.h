@@ -10,6 +10,7 @@ namespace jpegview_linux {
 
 class ChromeRendererAdapter;
 class TextRenderer;
+class SystemFont;
 
 struct ContextMenuColumnLayout {
 	std::size_t begin = 0;
@@ -18,6 +19,21 @@ struct ContextMenuColumnLayout {
 	int width = 260;
 	int height = 0;
 };
+
+struct ContextMenuRowMetrics {
+	std::string label;
+	int shortcutWidth = 0;
+	int underlineX = 0;
+	int underlineWidth = 0;
+};
+
+struct ContextMenuLayout {
+	std::vector<ContextMenuColumnLayout> columns;
+	std::vector<ContextMenuRowMetrics> rows;
+};
+
+ContextMenuLayout MeasureContextMenu(const std::vector<MenuItem>& items, const SystemFont& font,
+	int maximumContentHeight, int rowHeight, int separatorHeight);
 
 // Paints a value snapshot from the context-menu controller. It does not read
 // Viewer state or dispatch menu commands.
@@ -28,7 +44,7 @@ public:
 		: chromeRenderer_(chromeRenderer), textRenderer_(textRenderer) {}
 
 	void Render(const std::vector<MenuItem>& items,
-		const std::vector<ContextMenuColumnLayout>& columns,
+		const ContextMenuLayout& layout,
 		const SDL_Rect& menu, int selected, int rowHeight,
 		int separatorHeight, int verticalPadding);
 

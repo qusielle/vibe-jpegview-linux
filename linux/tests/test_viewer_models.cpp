@@ -4,6 +4,7 @@
 #include "editing_dialog_layout.h"
 #include "perspective_correction_model.h"
 #include "perspective_dialog_layout.h"
+#include "context_menu_renderer.h"
 
 #include <limits>
 
@@ -1748,6 +1749,30 @@ void TestContextMenuMnemonics() {
 	Expect(jpegview_linux::MenuMnemonicMatches(repeated, '!').empty() &&
 		jpegview_linux::NextMenuMnemonicSelection(repeated, '!', -1) == -1,
 		"non-letter mnemonic returned a selectable menu item");
+}
+
+void TestMeasuredContextMenuLayout() {
+	jpegview_linux::SystemFont font("Sans 10");
+	const std::string longLabel(70, 'i');
+	std::vector<jpegview_linux::MenuItem> items{
+		{longLabel.c_str(), 1, false, true, true, "Ctrl+I", false, 'i', 0},
+		{"Other", 2},
+	};
+	const auto layout = jpegview_linux::MeasureContextMenu(items, font, 20, 20, 4);
+	const auto ink = font.GlyphInkBounds('i');
+	const std::string checked = "[X] " + longLabel;
+	Expect(layout.columns.size() == 2 && layout.rows.size() == 2 &&
+		layout.columns[0].width == font.TextWidth(checked) + font.TextWidth("Ctrl+I") + 40 &&
+		layout.columns[1].x == layout.columns[0].width + 1 &&
+		layout.rows[0].label == checked && layout.rows[0].shortcutWidth == font.TextWidth("Ctrl+I") &&
+		layout.rows[0].underlineX == font.TextWidth("[X] ") + ink.left &&
+		layout.rows[0].underlineWidth == ink.width && layout.rows[1].underlineWidth == 0,
+		"prepared menu geometry lost a column, checked prefix, shortcut, or mnemonic ink");
+	font.Configure(true, 24);
+	const auto resized = jpegview_linux::MeasureContextMenu(items, font, 100, 35, 4);
+	Expect(resized.columns.size() == 1 && resized.columns.front().height == 70 &&
+		resized.rows.front().underlineX == font.TextWidth("[X] "),
+		"remeasured menu did not follow new font and window dimensions");
 }
 
 void TestCropContextMenuCommandsAndModes() {
@@ -5711,6 +5736,7 @@ const TestCase kTests[] = {
 	{"context-menu-compaction-and-selection", &TestContextMenuCompactionAndSelection},
 	{"context-menu-catalog-and-state", &TestContextMenuCatalogAndState},
 	{"context-menu-letter-mnemonics", &TestContextMenuMnemonics},
+	{"context-menu-prepared-layout", &TestMeasuredContextMenuLayout},
 	{"crop-context-menu-commands-and-modes", &TestCropContextMenuCommandsAndModes},
 	{"context-menu-column-layout-and-navigation", &TestContextMenuColumnLayoutAndNavigation},
 	{"overlay-layout-content-width-and-margins", &TestOverlayLayoutUsesContentWidthAndComfortableMargins},
