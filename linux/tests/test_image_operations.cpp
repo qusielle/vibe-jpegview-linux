@@ -3123,6 +3123,7 @@ void TestFileOperationSaveAndBatchPolicies() {
 	jpegview_linux::SaveImageOperation confirmedSave;
 	confirmedSave.output = output;
 	confirmedSave.selectedSourcePath = output;
+	confirmedSave.selectedSourcePrepared = true;
 	confirmedSave.image = image;
 	confirmedSave.overwriteConfirmed = true;
 	Expect(::chmod(output.c_str(), 0604) == 0,
@@ -3146,6 +3147,7 @@ void TestFileOperationSaveAndBatchPolicies() {
 	jpegview_linux::SaveImageOperation symlinkSave;
 	symlinkSave.output = symlinkOutput;
 	symlinkSave.selectedSourcePath = symlinkTarget;
+	symlinkSave.selectedSourcePrepared = true;
 	symlinkSave.image = image;
 	symlinkSave.overwriteConfirmed = true;
 	const auto symlinkSaved = jpegview_linux::ExecuteFileOperation(
@@ -3228,6 +3230,42 @@ void TestFileOperationSaveAndBatchPolicies() {
 			"image save left a temporary output beside its destination");
 	}
 	Expect(!saveIteratorError, "cannot inspect image-save temporary cleanup");
+
+	const auto library = temporary.path() / "library";
+	fs::create_directories(library / "subdir");
+	fs::create_directory_symlink(library / "subdir", temporary.path() / "jump");
+	const fs::path alias = temporary.path() / "alias.png";
+	fs::create_symlink("jump/../linked.png", alias);
+	const fs::path decoy = temporary.path() / "linked.png";
+	WriteText(decoy, "keep");
+	WriteText(library / "linked.png", "target");
+	jpegview_linux::SaveImageOperation linkedSave;
+	linkedSave.image = image;
+	linkedSave.output = alias;
+	linkedSave.selectedSourcePath = library / "linked.png";
+	linkedSave.selectedSourcePrepared = true;
+	linkedSave.overwriteConfirmed = true;
+	jpegview_linux::FileOperationPayload linkedPayload{std::move(linkedSave)};
+	auto linkedResult = jpegview_linux::ExecuteFileOperation(linkedPayload, 5, alwaysContinue);
+	Expect(linkedResult.success && linkedResult.replacedSelectedSource &&
+		fs::is_symlink(alias) && ReadBytes(alias) == savedBytes &&
+		ReadBytes(decoy) == std::vector<std::uint8_t>({'k','e','e','p'}),
+		"save resolved .. before following its directory symlink");
+	auto& save = std::get<jpegview_linux::SaveImageOperation>(linkedPayload);
+	fs::remove(alias);
+	fs::create_symlink(decoy.filename(), alias);
+	linkedResult = jpegview_linux::ExecuteFileOperation(linkedPayload, 5, alwaysContinue);
+	Expect(!linkedResult.success && ReadBytes(decoy) == std::vector<std::uint8_t>({'k','e','e','p'}),
+		"save overwrote a different target after preparing an in-place save");
+	save.selectedSourcePath = decoy;
+	save.selectedSourcePrepared = false;
+	linkedResult = jpegview_linux::ExecuteFileOperation(linkedPayload, 5, alwaysContinue);
+	Expect(!linkedResult.success && ReadBytes(decoy) == std::vector<std::uint8_t>({'k','e','e','p'}),
+		"save overwrote the selected image without preparing its document");
+	save.output = temporary.path() / "missing" / ".." / decoy.filename();
+	save.selectedSourcePath.clear();
+	linkedResult = jpegview_linux::ExecuteFileOperation(linkedPayload, 5, alwaysContinue);
+	Expect(!linkedResult.success, "save ignored a missing parent component");
 
 	const auto invalidTransform = jpegview_linux::ExecuteFileOperation(
 		jpegview_linux::FileOperationPayload{

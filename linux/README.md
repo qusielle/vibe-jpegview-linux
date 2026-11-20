@@ -1304,7 +1304,10 @@ and modification times. Their temporary siblings stay private while data is copi
 appears only after its contents are complete. Lossless JPEG
 output is published from a temporary sibling only after the transform succeeds. Encoded image saves
 also use an atomic temporary sibling, preserving an existing output's permissions and symlink
-destination. Overwrite prompts are still confirmed before the operation starts. A pending save keeps
+destination, including relative links that traverse a directory link before `..`.
+If a link changes during preparation and the save would start or stop replacing the current
+image, the viewer asks you to select the destination again.
+Overwrite prompts are still confirmed before the operation starts. A pending save keeps
 its accepted filename and overwrite decision while source pixels are prepared, even if the dialog's
 filename field changes meanwhile.
 The `Auto correction` command uses the Windows histogram-derived RGB correction LUT and can be toggled

@@ -6839,7 +6839,7 @@ private:
 		}
 		fs::path filename(fileDialogFilename_);
 		if (filename.extension().empty()) filename += ".jpg";
-		const fs::path output = AbsoluteNormalized(fileDialogDirectory_ / filename);
+		const fs::path output = fileDialogDirectory_ / filename;
 		std::error_code existsError;
 		if (fs::exists(output, existsError) && !existsError && !fileDialogOverwriteConfirmed_) {
 			fileDialogOverwriteConfirmed_ = true;
@@ -6847,6 +6847,10 @@ private:
 			return;
 		}
 
+		if (existsError) {
+			fileDialogMessage_ = "Cannot check output file: " + existsError.message();
+			return;
+		}
 		jpegview_linux::ImageOperationSpec operation;
 		operation.kind = jpegview_linux::ImageOperationKind::PrepareOutput;
 		operation.preserveDocumentPixels = !fileList_.Empty() &&
@@ -7134,8 +7138,9 @@ private:
 		jpegview_linux::ImageWriteOptions options;
 		jpegview_linux::SaveImageOperation operation;
 		operation.output = output;
-		if (inPlaceSave && !fileList_.Empty()) {
+		if (!fileList_.Empty()) {
 			operation.selectedSourcePath = fileList_.Current();
+			operation.selectedSourcePrepared = inPlaceSave;
 		}
 		operation.image = std::move(outputImage);
 		operation.imageReservation = std::move(imageReservation);

@@ -392,13 +392,15 @@ bool ResolveOutputPath(const fs::path& output, fs::path& resolved,
 				errorMessage = "cannot read output symlink: " + error.message();
 				return false;
 			}
-			candidate = (target.is_absolute() ? target :
-				candidate.parent_path() / target).lexically_normal();
+			// Let the filesystem follow directory links before interpreting "..".
+			candidate = candidate.parent_path() / target;
 			continue;
 		}
+		// Only the leaf may be missing. weakly_canonical would also collapse
+		// "missing/../name" into a writable sibling.
 		error.clear();
-		resolved = fs::exists(candidate, error) ?
-			fs::canonical(candidate, error) : fs::weakly_canonical(candidate, error);
+		const fs::path parent = candidate.has_parent_path() ? candidate.parent_path() : ".";
+		resolved = fs::canonical(parent, error) / candidate.filename();
 		if (error) {
 			errorMessage = "cannot resolve output file: " + error.message();
 			return false;
@@ -412,7 +414,8 @@ bool ResolveOutputPath(const fs::path& output, fs::path& resolved,
 bool WriteImageWithSourceCpuAdmission(const fs::path& output, const Image& image,
 	const ImageWriteOptions& options, std::string& errorMessage,
 	const std::function<bool()>& shouldContinue, bool overwriteConfirmed = true,
-	const fs::path& selectedSourcePath = {}, bool* replacedSelectedSource = nullptr) {
+	const fs::path& selectedSourcePath = {}, bool selectedSourcePrepared = false,
+	bool* replacedSelectedSource = nullptr) {
 	if (replacedSelectedSource != nullptr) *replacedSelectedSource = false;
 	FileOperationResult stagedOutput;
 	ScopedTemporaryOutputs temporaryCleanup(stagedOutput);
@@ -433,6 +436,10 @@ bool WriteImageWithSourceCpuAdmission(const fs::path& output, const Image& image
 		if (ResolveOutputPath(selectedSourcePath, selectedPublicationPath,
 			ignoredError)) {
 			targetsSelectedSource = publicationPath == selectedPublicationPath;
+		}
+		if (targetsSelectedSource != selectedSourcePrepared) {
+			errorMessage = "output changed while preparing the image; select the destination again";
+			return false;
 		}
 	}
 	std::error_code statusError;
@@ -725,7 +732,7 @@ FileOperationResult Execute(const SaveImageOperation& operation,
 	std::string errorMessage;
 	if (!WriteImageWithSourceCpuAdmission(operation.output, *operation.image,
 		operation.options, errorMessage, shouldContinue,
-		operation.overwriteConfirmed, operation.selectedSourcePath,
+		operation.overwriteConfirmed, operation.selectedSourcePath, operation.selectedSourcePrepared,
 		&result.replacedSelectedSource)) {
 		Fail(result, errorMessage, shouldContinue);
 		return result;

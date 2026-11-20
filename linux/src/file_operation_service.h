@@ -52,10 +52,10 @@ void SetBatchCopyBeforePublishTestHookForTesting(
 
 struct SaveImageOperation {
 	std::filesystem::path output;
-	// Set when the viewer captured pixels because this output resolves to the
-	// selected source. The worker verifies the resolved destination again before
-	// reporting that the selected source was replaced.
+	// Recheck whether this is an in-place save before publishing. A symlink
+	// can change targets while the document prepares its pixels.
 	std::filesystem::path selectedSourcePath;
+	bool selectedSourcePrepared = false;
 	std::shared_ptr<const Image> image;
 	CacheReservation imageReservation;
 	ImageWriteOptions options;

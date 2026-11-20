@@ -1395,8 +1395,10 @@ Unsharp-mask parameters are included in display request keys so changing its pre
 stale prepared pixels.
 When Save processed overwrites the selected source, including through a symlink alias, the
 output-preparation worker also materializes the lazy document's source and processed presentation
-pixels before the file worker publishes them. The file worker resolves the destination again and
-reports whether it still targets the selected source. Viewer refreshes the file-list descriptor and
+pixels before the file worker publishes them. The file worker resolves the destination again,
+following directory symlinks before interpreting parent components. If a changed symlink turns
+an in-place save into a copy or a copy into an in-place save, the worker rejects it before
+encoding. After a successful in-place save, Viewer refreshes the file-list descriptor and
 thumbnail catalog, rebinds the retained document to the new source identity, and keeps its correction
 base. This preserves the image on screen and lets later edits use the current document without pairing
 old pixels with a stale source key or applying the active picture-level preset twice. For animated
