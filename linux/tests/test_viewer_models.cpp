@@ -2925,8 +2925,8 @@ void TestSelectedDecodeRetriesAfterObservedSpreadCancellation() {
 	bool releaseCancelledDecoder = false;
 	std::atomic<int> decoderCalls{0};
 	std::atomic<int> spreadCallbacks{0};
-	std::atomic<int> selectedCallbacks{0};
-	std::atomic<bool> selectedProducedImage{false};
+	int selectedCallbacks = 0;
+	bool selectedProducedImage = false;
 	jpegview_linux::DecodedImageCache cache(64,
 		[&](const fs::path&, DecodedImage& image, std::string&) {
 			const int call = ++decoderCalls;
@@ -2969,9 +2969,13 @@ void TestSelectedDecodeRetriesAfterObservedSpreadCancellation() {
 		cache.RequestSelectedSource(descriptor,
 			[&](const jpegview_linux::SourceDescriptor&,
 				const jpegview_linux::DecodedImageCache::ImagePtr& image,
-				const jpegview_linux::WorkerFailure&) {
-				++selectedCallbacks;
-				selectedProducedImage.store(static_cast<bool>(image));
+				const jpegview_linux::WorkerFailure& failure) {
+				{
+					std::lock_guard<std::mutex> lock(mutex);
+					++selectedCallbacks;
+					selectedProducedImage = image && !failure.Failed();
+				}
+				changed.notify_all();
 			}, jpegview_linux::PerfWorkClass::ActiveImageSpread);
 	}
 	{
@@ -2980,10 +2984,17 @@ void TestSelectedDecodeRetriesAfterObservedSpreadCancellation() {
 	}
 	changed.notify_all();
 	const bool idle = cache.WaitUntilIdle(std::chrono::seconds(3));
+	// Decode workers signal idle before invoking owner callbacks outside the cache mutex.
+	bool selectedSucceeded = false;
+	{
+		std::unique_lock<std::mutex> lock(mutex);
+		selectedSucceeded = changed.wait_for(lock, std::chrono::seconds(2),
+			[&] { return selectedCallbacks != 0; }) &&
+			selectedCallbacks == 1 && selectedProducedImage;
+	}
 	Expect(reachedDecoder && canceled && observedCancellation && idle &&
 		decoderCalls.load() == 2 && spreadCallbacks.load() == 0 &&
-		selectedCallbacks.load() == 1 && selectedProducedImage.load() &&
-		cache.Find(descriptor) != nullptr,
+		selectedSucceeded && cache.Find(descriptor) != nullptr,
 		"a cancelled spread decoder's failure replaced the newly selected request instead of retrying it");
 }
 
