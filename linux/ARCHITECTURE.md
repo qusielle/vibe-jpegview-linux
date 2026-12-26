@@ -794,6 +794,8 @@ should normally be added to one of these focused modules and covered by the matc
   wallpaper, timestamp, trash, registration, and desktop-launch requests. Requests never wait for
   filesystem or child-process work on the SDL thread; each completion carries an operation ID and
   captured owner generation and is applied by Viewer only after the matching request is checked.
+  Both EXIF date actions require the complete timestamp and reject local dates or times that
+  `mktime` would normalize before changing a file's modification time.
   Batch cancellation stops at file boundaries and reports completed changes without rollback. Each
   copy is prepared in a mode-0600, non-image `.tmp` sibling and published without replacing a
   destination created after its existence check, so readers see only complete files; content is

@@ -4448,7 +4448,7 @@ public:
 
 	std::vector<std::uint8_t> Build(bool includeExifDirectory = true,
 		bool malformedExifDirectory = false, bool includeIfd0ShootingFields = false,
-		int imageOrientation = 0) {
+		int imageOrientation = 0, const std::string& acquisitionDate = "2024:02:03 04:05:06") {
 		const std::size_t ifd0EntryCount = 6 + (includeExifDirectory ? 1 : 0) +
 			(includeIfd0ShootingFields ? 6 : 0) + (imageOrientation != 0 ? 1 : 0);
 		const std::uint32_t ifd0 = AddDirectory(ifd0EntryCount);
@@ -4479,7 +4479,8 @@ public:
 		SetEntry(ifd0, ifd0Entry, 0x8825, 4, 1, gps);
 
 		if (includeExifDirectory) {
-			SetEntry(exif, 0, 0x9003, 2, 20, AddString("2024:02:03 04:05:06"));
+			SetEntry(exif, 0, 0x9003, 2, static_cast<std::uint32_t>(acquisitionDate.size() + 1),
+				AddString(acquisitionDate));
 			SetEntry(exif, 1, 0x829A, 5, 1, AddRational(1, 125));
 			SetEntry(exif, 2, 0x9204, 10, 1, AddRational(-1, 3));
 			SetEntryInline16(exif, 3, 0x9209, 3, 1, 1);
@@ -5115,6 +5116,7 @@ void TestFileOperationFolderExifDatesUpdatesOnlyRegularImages() {
 	const fs::path folder = temporary.path() / "images";
 	fs::create_directories(folder);
 	const fs::path jpeg = folder / "capture.jpg";
+	const fs::path invalidDate = folder / "invalid-date.jpg";
 	const fs::path malformed = folder / "malformed.jpg";
 	const fs::path imageNamedDirectory = folder / "directory.jpg";
 	const fs::path nonImage = folder / "notes.txt";
@@ -5124,13 +5126,25 @@ void TestFileOperationFolderExifDatesUpdatesOnlyRegularImages() {
 	std::string error;
 	Expect(jpegview_linux::WriteImage(jpeg, pixels.data(), 2, 2, options, error),
 		"cannot create folder EXIF fixture JPEG: " + error);
-	WriteBytes(jpeg, InsertJpegSegment(ReadBytes(jpeg), 0xe1, ExifFixture().Build()));
+	const auto original = ReadBytes(jpeg);
+	WriteBytes(jpeg, InsertJpegSegment(original, 0xe1, ExifFixture().Build()));
+	WriteBytes(invalidDate, InsertJpegSegment(original, 0xe1,
+		ExifFixture().Build(true, false, false, 0, "2023:02:29 12:30:00")));
+	SetModificationTimeNanoseconds(invalidDate, 1000000000, 0);
 	SetModificationTimeNanoseconds(jpeg, 1000000000, 0);
 	WriteBytes(malformed, {0xff, 0xd8, 0xff, 0xe1, 0x00, 0x0a, 'E', 'x', 'i', 'f', 0, 0});
 	SetModificationTimeNanoseconds(malformed, 1000000000, 0);
 	fs::create_directories(imageNamedDirectory);
 	WriteText(nonImage, "not an image");
 	std::time_t expected = 0;
+	Expect(jpegview_linux::ParseLocalExifTimestamp("2024:02:29 12:30:00", expected),
+		"a valid leap day was rejected");
+	for (const char* date : {"2023:02:29 12:30:00", "2024:01:01 24:01:00",
+		"2024:01:01 00:60:00", "2024:01:01 00:30:00junk", "2024:1:01 00:30:00"}) {
+		const auto previous = expected;
+		Expect(!jpegview_linux::ParseLocalExifTimestamp(date, expected) && expected == previous,
+			"invalid EXIF date produced a filesystem timestamp");
+	}
 	Expect(jpegview_linux::ParseLocalExifTimestamp("2024:02:03 04:05:06", expected),
 		"could not convert the fixture's EXIF timestamp");
 
@@ -5142,7 +5156,8 @@ void TestFileOperationFolderExifDatesUpdatesOnlyRegularImages() {
 	Expect(result.success && result.updatedFiles == 1 && result.path == folder &&
 		::stat(jpeg.c_str(), &updated) == 0 && updated.st_mtim.tv_sec == expected,
 		"folder EXIF update did not change exactly the regular JPEG with a valid date");
-	Expect(::stat(malformed.c_str(), &updated) == 0 &&
+	Expect(::stat(invalidDate.c_str(), &updated) == 0 && updated.st_mtim.tv_sec == 1000000000 &&
+		::stat(malformed.c_str(), &updated) == 0 &&
 		updated.st_mtim.tv_sec == 1000000000 && fs::is_directory(imageNamedDirectory) &&
 		fs::exists(nonImage),
 		"folder EXIF update changed a malformed source, image-named directory, or non-image");

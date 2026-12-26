@@ -1166,7 +1166,9 @@ cancels without changing the source.
 Ctrl+M marks the current image; after navigating to another image, Ctrl+Left/Right alternates between
 the marked image and the image current when toggling began. The mark stays in memory only, is not
 saved between runs, and is replaced by the next Ctrl+M.
-Ctrl+Shift+M/E set the modification date to now/EXIF date; R/T perform lossless JPEG rotations when
+Ctrl+Shift+M sets the file modification date to now. Ctrl+Shift+E uses the EXIF date.
+Both the single-image and folder EXIF date actions skip missing or invalid timestamps.
+R/T perform lossless JPEG rotations when
 bundled `jpegtran` is available; F5 toggles the ported automatic histogram contrast correction, and
 Ctrl+Shift+R opens the image resize dialog. Ctrl+E toggles crop selection mode; the new last button
 on the bottom navigation panel and the context-menu item toggle the same mode. On the image, drag

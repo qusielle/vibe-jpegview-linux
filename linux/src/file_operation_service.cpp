@@ -1527,6 +1527,15 @@ FileOperationKind KindOf(const FileOperationPayload& payload) {
 }
 
 bool ParseLocalExifTimestamp(const std::string& value, std::time_t& result) {
+	constexpr char format[] = "0000:00:00 00:00:00";
+	if (value.size() != sizeof(format) - 1) return false;
+	for (std::size_t i = 0; i < value.size(); ++i) {
+		if (format[i] == '0') {
+			if (value[i] < '0' || value[i] > '9') return false;
+		} else if (value[i] != format[i]) {
+			return false;
+		}
+	}
 	int year = 0;
 	int month = 0;
 	int day = 0;
@@ -1534,7 +1543,7 @@ bool ParseLocalExifTimestamp(const std::string& value, std::time_t& result) {
 	int minute = 0;
 	int second = 0;
 	if (std::sscanf(value.c_str(), "%d:%d:%d %d:%d:%d", &year, &month, &day,
-		&hour, &minute, &second) != 6) return false;
+		&hour, &minute, &second) != 6 || year == 0) return false;
 	std::tm localTime{};
 	localTime.tm_year = year - 1900;
 	localTime.tm_mon = month - 1;
@@ -1543,8 +1552,14 @@ bool ParseLocalExifTimestamp(const std::string& value, std::time_t& result) {
 	localTime.tm_min = minute;
 	localTime.tm_sec = second;
 	localTime.tm_isdst = -1;
+	// mktime normalizes impossible dates and times, including local DST gaps.
+	// A normalized value would change the file to a date absent from its metadata.
+	errno = 0;
 	const std::time_t converted = std::mktime(&localTime);
-	if (converted == static_cast<std::time_t>(-1)) return false;
+	if ((converted == static_cast<std::time_t>(-1) && errno == EOVERFLOW) ||
+		localTime.tm_year != year - 1900 || localTime.tm_mon != month - 1 ||
+		localTime.tm_mday != day || localTime.tm_hour != hour ||
+		localTime.tm_min != minute || localTime.tm_sec != second) return false;
 	result = converted;
 	return true;
 }
