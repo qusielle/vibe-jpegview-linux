@@ -274,17 +274,21 @@ bool DecodeApng(const std::filesystem::path& filename, DecodedImage& image,
 				}
 				const unsigned sourceAlpha = rgba[sourceIndex + 3];
 				const unsigned destinationAlpha = canvas[targetIndex + 3];
-				const unsigned outputAlpha = sourceAlpha + (destinationAlpha * (255 - sourceAlpha) + 127) / 255;
-				if (outputAlpha == 0) {
+				// Normalize the colors before rounding the combined alpha to a byte.
+				const unsigned sourceWeight = sourceAlpha * 255;
+				const unsigned destinationWeight = destinationAlpha * (255 - sourceAlpha);
+				const unsigned totalWeight = sourceWeight + destinationWeight;
+				if (totalWeight == 0) {
 					std::fill_n(canvas.data() + targetIndex, 4, 0);
 					continue;
 				}
 				for (int channel = 0; channel < 3; ++channel) {
-					const unsigned source = rgba[sourceIndex + channel] * sourceAlpha;
-					const unsigned destination = canvas[targetIndex + channel] * destinationAlpha * (255 - sourceAlpha) / 255;
-					canvas[targetIndex + channel] = static_cast<std::uint8_t>((source + destination + outputAlpha / 2) / outputAlpha);
+					const unsigned weightedColor = rgba[sourceIndex + channel] * sourceWeight +
+						canvas[targetIndex + channel] * destinationWeight;
+					canvas[targetIndex + channel] = static_cast<std::uint8_t>(
+						(weightedColor + totalWeight / 2) / totalWeight);
 				}
-				canvas[targetIndex + 3] = static_cast<std::uint8_t>(outputAlpha);
+				canvas[targetIndex + 3] = static_cast<std::uint8_t>((totalWeight + 127) / 255);
 			}
 		}
 		const int delay = frame.control.delayNumerator == 0 ? 10 : std::max(10,

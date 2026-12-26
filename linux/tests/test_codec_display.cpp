@@ -1243,6 +1243,32 @@ void TestApngFrameCountIsRejectedBeforeFrameMetadata() {
 		"APNG accepted excessive frame metadata with a small declared frame count");
 }
 
+void TestApngSourceOverTransparency() {
+	TemporaryDirectory temporary;
+	const fs::path first = temporary.path() / "base.png";
+	const fs::path second = temporary.path() / "overlay.png";
+	const fs::path animation = temporary.path() / "blend.apng";
+	const std::vector<std::uint8_t> base = {
+		255, 255, 255, 128, 255, 0, 0, 128,
+		10, 20, 30, 64, 0, 0, 0, 0};
+	const std::vector<std::uint8_t> overlay = {
+		255, 255, 255, 1, 0, 0, 255, 128,
+		255, 255, 255, 0, 10, 20, 30, 64};
+	const std::vector<std::uint8_t> expected = {
+		255, 255, 255, 128, 85, 0, 170, 192,
+		10, 20, 30, 64, 10, 20, 30, 64};
+	std::string error;
+	Expect(jpegview_linux::WriteImage(first, base.data(), 2, 2, {}, error) &&
+		jpegview_linux::WriteImage(second, overlay.data(), 2, 2, {}, error),
+		"could not write translucent APNG test frames");
+	WriteBytes(animation, MakeApng(ReadBytes(first), ReadBytes(second), true));
+	DecodedImage decoded;
+	Expect(jpegview_linux::DecodeImage(animation, decoded, error) &&
+		decoded.frames.size() == 2 && decoded.frames[0].bgra == base &&
+		decoded.frames[1].bgra == expected,
+		"APNG source-over blending changed translucent frame colors");
+}
+
 void TestAnimatedImageDecoders() {
 	TemporaryDirectory temporary;
 	ImageWriteOptions options;
@@ -4041,6 +4067,7 @@ const TestCase kTests[] = {
 #endif
 	{"pnm-variants", &TestPnmVariants},
 	{"animated-image-decoders", &TestAnimatedImageDecoders},
+	{"apng-source-over-transparency", &TestApngSourceOverTransparency},
 	{"animation-frame-budget-bounds-shared-append-paths", &TestAnimationFrameBudgetBoundsSharedAppendPaths},
 	{"apng-frame-count-is-rejected-before-frame-metadata", &TestApngFrameCountIsRejectedBeforeFrameMetadata},
 #if JPEGVIEW_HAVE_GIF

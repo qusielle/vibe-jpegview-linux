@@ -308,7 +308,9 @@ should normally be added to one of these focused modules and covered by the matc
   Each decoder keeps an `AnimationFrameBudget` while appending frames, charging bytes only after
   successful publication rather than rescanning the preceding frames. Shared append paths enforce
   the 512 MiB pixel budget and 16,384-frame ceiling; APNG rejects excessive declared or actual frame
-  controls during chunk parsing before retaining their frame metadata.
+  controls during chunk parsing before retaining their frame metadata. APNG source-over blending
+  normalizes straight-alpha colors using the full source and destination weights, then rounds the
+  stored output channels and alpha to bytes.
   `exif_orientation` owns the validated BGRA pixel
   transform for EXIF orientations 1-8. JPEG decoding reads orientation from saved APP1 markers and
   reports oriented dimensions in header and reduced-DCT paths and exposes stored dimensions,

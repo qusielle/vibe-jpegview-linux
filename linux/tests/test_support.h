@@ -491,7 +491,7 @@ std::vector<std::vector<std::uint8_t>> PngChunks(const std::vector<std::uint8_t>
 }
 
 std::vector<std::uint8_t> MakeApng(const std::vector<std::uint8_t>& firstPng,
-	const std::vector<std::uint8_t>& secondPng) {
+	const std::vector<std::uint8_t>& secondPng, bool blendSecondFrameOver = false) {
 	const auto headers = PngChunks(firstPng, "IHDR");
 	const auto firstData = PngChunks(firstPng, "IDAT");
 	const auto secondData = PngChunks(secondPng, "IDAT");
@@ -514,6 +514,7 @@ std::vector<std::uint8_t> MakeApng(const std::vector<std::uint8_t>& firstPng,
 	AppendPngChunk(result, "fcTL", frameControl);
 	AppendPngChunk(result, "IDAT", firstData.front());
 	frameControl[3] = 1;
+	frameControl.back() = blendSecondFrameOver ? 1 : 0;
 	AppendPngChunk(result, "fcTL", frameControl);
 	std::vector<std::uint8_t> frameData{0, 0, 0, 2};
 	frameData.insert(frameData.end(), secondData.front().begin(), secondData.front().end());

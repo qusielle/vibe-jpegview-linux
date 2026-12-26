@@ -37,7 +37,8 @@ they support.
    without pkg-config metadata and HEIF encoders with different supported profiles. Transparent
    TIFF, PNG, and other alpha-bearing images retain their intended color and display over a
    configurable black, white, or checkerboard
-   background without flattening or changing their source pixels. JPEG, PNG/APNG, WebP, and TIFF
+   background without flattening or changing their source pixels. In APNG animations, translucent
+   overlays preserve the underlying frame colors when blending. JPEG, PNG/APNG, WebP, and TIFF
    decoding applies all eight EXIF orientations to the displayed pixels; JPEG dimension probes also
    use oriented dimensions so portrait/landscape classification matches the image on screen.
 
