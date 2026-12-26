@@ -703,6 +703,36 @@ void TestFilterReloadRetiresFolderHistoryOffEventThread() {
 		"filter reload did not transfer obsolete folder history into its retired result");
 }
 
+void TestSiblingJumpRetiresBothFolderHistories() {
+	TemporaryDirectory temporary;
+	const fs::path root = temporary.path();
+	const fs::path first = root / "first";
+	const fs::path second = root / "second";
+	fs::create_directories(first);
+	fs::create_directories(second);
+	for (const fs::path& directory : {root, first, second}) {
+		WriteTinyImage(directory / "image.png");
+	}
+
+	FileList files({root.string()}, FileList::SortMode::FileName, true, false);
+	files.SetNavigationMode(FileList::NavigationMode::LoopSubDirectories);
+	for (const fs::path& directory : {first, second}) {
+		auto forward = FileList::PrepareScan(files.MakeScanRequest(
+			FileList::ScanOperation::ForwardBoundary, 1), {});
+		Expect(files.ApplyPreparedScan(std::move(forward)) &&
+			files.CurrentDirectory() == directory, "could not build the folder history");
+	}
+	Expect(files.PreviousLoaded() == FileList::LoadedNavigationResult::Moved &&
+		files.CurrentDirectory() == first, "could not build forward folder history");
+
+	auto sibling = FileList::PrepareScan(files.MakeScanRequest(
+		FileList::ScanOperation::NextSibling, 1), {});
+	Expect(files.ApplyPreparedScan(std::move(sibling)) && files.CurrentDirectory() == second &&
+		sibling.retiredPreviousFolders.size() == 1 && sibling.retiredNextFolders.size() == 1 &&
+		files.PreviousLoaded() == FileList::LoadedNavigationResult::NoMove,
+		"an explicit sibling jump failed to hand both discarded histories to the worker");
+}
+
 void TestExplicitWrongSuffixImageIsIncludedWithoutFolderSniffing() {
 	TemporaryDirectory temporary;
 	const fs::path directory = temporary.path() / "images";
@@ -2834,6 +2864,7 @@ const TestCase kTests[] = {
 		&TestMinimumImageSizeFiltersFilesystemAndArchiveLists},
 	{"filter-reload-retires-folder-history-off-event-thread",
 		&TestFilterReloadRetiresFolderHistoryOffEventThread},
+	{"sibling-jump-retires-both-folder-histories", &TestSiblingJumpRetiresBothFolderHistories},
 	{"explicit-wrong-suffix-image-is-included-without-folder-sniffing", &TestExplicitWrongSuffixImageIsIncludedWithoutFolderSniffing},
 	{"ordinary-source-metadata-uses-one-statx-request", &TestOrdinarySourceMetadataUsesOneStatxRequest},
 	{"source-descriptor-identity-and-unusual-paths", &TestSourceDescriptorIdentityAndUnusualPaths},

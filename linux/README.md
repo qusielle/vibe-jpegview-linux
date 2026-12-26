@@ -1301,7 +1301,7 @@ and context menu show the current display-order mode, and the context menu expos
 navigation and sorting commands, including these sibling-folder jumps.
 Previous-folder history is retained when F8/F9 traversal enters another directory. Explicit Alt+Left/Right
 jumps discard that history so subsequent Left/Right navigation follows the active mode within the
-destination folder.
+destination folder. A worker releases the discarded folder lists after the jump.
 
 Folder looping wraps from the last image to the first and vice versa by default. Set
 `folder_wrap_around=0` in `settings.conf`, or turn off **Wrap around folder ends** in the Behavior

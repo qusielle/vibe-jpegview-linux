@@ -846,30 +846,19 @@ bool FileList::ApplyPreparedScan(FileListPreparedScan&& scan,
 			std::move(paths_), std::move(pathIndices_), currentIndex_};
 	}
 	moveActiveEntries();
+	scan.retiredNextFolders = std::move(nextFolders_);
 	if (operation == ScanOperation::Reload) {
-		scan.retiredNextFolders = std::move(nextFolders_);
 		if (scanOptionsChanged) {
 			scan.retiredPreviousFolders = std::move(previousFolders_);
 		}
-	} else if (operation == ScanOperation::PrepareDirectoryScope) {
-		rootDirectory_ = currentDirectory_;
-		previousFolders_.clear();
-		nextFolders_.clear();
-		multipleInputMode_ = false;
 	} else if (operation == ScanOperation::ForwardBoundary) {
 		previousFolders_.push_back(std::move(*previousFolder));
-		nextFolders_.clear();
 		multipleInputMode_ = false;
-	} else if (operation == ScanOperation::PreviousSibling ||
-		operation == ScanOperation::NextSibling) {
-		rootDirectory_ = currentDirectory_.parent_path();
-		previousFolders_.clear();
-		nextFolders_.clear();
-		multipleInputMode_ = false;
-	} else if (operation == ScanOperation::MarkedToggleTarget) {
-		rootDirectory_ = currentDirectory_;
-		previousFolders_.clear();
-		nextFolders_.clear();
+	} else {
+		scan.retiredPreviousFolders = std::move(previousFolders_);
+		const bool sibling = operation == ScanOperation::PreviousSibling ||
+			operation == ScanOperation::NextSibling;
+		rootDirectory_ = sibling ? currentDirectory_.parent_path() : currentDirectory_;
 		multipleInputMode_ = false;
 	}
 
