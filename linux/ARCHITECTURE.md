@@ -1518,7 +1518,9 @@ Ubuntu 20 build is the supported glibc baseline (2.31); glibc remains a host-pro
 and is intentionally not bundled into the AppImage.
 
 `package-appimage.sh` owns AppDir assembly and includes the AppRun launcher, root desktop entry,
-`.DirIcon`, and `usr/share/metainfo` AppStream metadata. It runs `desktop-file-validate` and
+`.DirIcon`, and `usr/share/metainfo` AppStream metadata. It installs PangoFT2 under the
+`libpangoft2-1.0.so.0` name opened by `system_font`, even when the selected library has a
+fully versioned filename. It runs `desktop-file-validate` and
 `appstreamcli validate-tree --no-net` when those tools are installed; the Ubuntu AppImage build
 images provide both from their normal repositories. `release-assets.sh` verifies that the produced
 image can show help with Docker networking disabled and invokes `tests/appimage_x11_smoke.sh` in

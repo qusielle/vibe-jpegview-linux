@@ -56,7 +56,12 @@ if [ "${1##*/}" = jpegview-linux ]; then
 	printf ' libgcc_s.so.1 => %s/libgcc_s.so.1 (0x3)\n' "$APPIMAGE_TEST_LIB_DIR"
 fi
 EOF
-chmod 755 "$MOCK_BIN/make" "$MOCK_BIN/patchelf" "$MOCK_BIN/appimagetool" "$MOCK_BIN/ldd"
+cat > "$MOCK_BIN/ldconfig" <<'EOF'
+#!/bin/sh
+test "$1" = -p || exit 1
+printf ' libpangoft2-1.0.so.0 (libc6,x86-64) => %s/libpangoft2-1.0.so.0\n' "$APPIMAGE_TEST_LIB_DIR"
+EOF
+chmod 755 "$MOCK_BIN/make" "$MOCK_BIN/patchelf" "$MOCK_BIN/appimagetool" "$MOCK_BIN/ldd" "$MOCK_BIN/ldconfig"
 
 cat > "$MOCK_BIN/desktop-file-validate" <<'EOF'
 #!/bin/sh
@@ -77,9 +82,11 @@ EOF
 chmod 755 "$MOCK_BIN/desktop-file-validate" "$MOCK_BIN/appstreamcli"
 
 for library in libjpegview-test.so.1 libstdc++.so.6 libgcc_s.so.1 \
-	libSDL2-2.0.so.0 libpangoft2-test.so.0; do
+	libSDL2-2.0.so.0; do
 	: > "$LIB_DIR/$library"
 done
+printf '%s\n' discovered > "$LIB_DIR/libpangoft2-1.0.so.0"
+printf '%s\n' explicit > "$LIB_DIR/libpangoft2-1.0.so.0.5200.1"
 cat > "$BUILD_DIR/jpegview-linux" <<'EOF'
 #!/bin/sh
 if [ "${1:-}" = --export-app-icon ]; then
@@ -100,13 +107,14 @@ PATH="$MOCK_BIN:/usr/bin:/bin" \
 BUILD_DIR="$BUILD_DIR" \
 APPDIR="$APPDIR" \
 OUTPUT="$TEMP_DIR/test.AppImage" \
-PANGOFT2_LIBRARY="$LIB_DIR/libpangoft2-test.so.0" \
+PANGOFT2_LIBRARY='' \
 SDL2_LIBRARY="$LIB_DIR/libSDL2-2.0.so.0" \
 WEBP_LIBRARY=/nonexistent/libwebp.so \
 APPIMAGETOOL="$MOCK_BIN/appimagetool" \
 	sh "$REPO_DIR/linux/package-appimage.sh" 1.0.0 >/dev/null
 
 test -f "$TEMP_DIR/test.AppImage"
+cmp "$LIB_DIR/libpangoft2-1.0.so.0" "$APPDIR/usr/lib/libpangoft2-1.0.so.0"
 test ! -e "$TEMP_DIR/test.AppImage.zsync"
 if grep -Fqx 'ARG<-u>' "$TEMP_DIR/appimagetool-arguments"; then
 	echo 'Default AppImage packaging unexpectedly embedded update information' >&2
@@ -122,7 +130,7 @@ PATH="$MOCK_BIN:/usr/bin:/bin" \
 BUILD_DIR="$BUILD_DIR" \
 APPDIR="$APPDIR" \
 OUTPUT="$TEMP_DIR/test-update.AppImage" \
-PANGOFT2_LIBRARY="$LIB_DIR/libpangoft2-test.so.0" \
+PANGOFT2_LIBRARY="$LIB_DIR/libpangoft2-1.0.so.0.5200.1" \
 SDL2_LIBRARY="$LIB_DIR/libSDL2-2.0.so.0" \
 WEBP_LIBRARY=/nonexistent/libwebp.so \
 APPIMAGETOOL_ARGS=--appimage-extract-and-run \
@@ -130,6 +138,7 @@ APPIMAGE_UPDATE_INFORMATION="$update_information" \
 APPIMAGETOOL="$MOCK_BIN/appimagetool" \
 	sh "$REPO_DIR/linux/package-appimage.sh" 1.0.0 >/dev/null
 
+cmp "$LIB_DIR/libpangoft2-1.0.so.0.5200.1" "$APPDIR/usr/lib/libpangoft2-1.0.so.0"
 test -f "$TEMP_DIR/test-update.AppImage.zsync" || {
 	echo 'AppImage update packaging did not retain the generated zsync file' >&2
 	exit 1
@@ -153,7 +162,7 @@ if APPIMAGE_TEST_LIB_DIR="$LIB_DIR" \
 	BUILD_DIR="$BUILD_DIR" \
 	APPDIR="$APPDIR" \
 	OUTPUT="$TEMP_DIR/test-missing-zsync.AppImage" \
-	PANGOFT2_LIBRARY="$LIB_DIR/libpangoft2-test.so.0" \
+	PANGOFT2_LIBRARY="$LIB_DIR/libpangoft2-1.0.so.0.5200.1" \
 	SDL2_LIBRARY="$LIB_DIR/libSDL2-2.0.so.0" \
 	WEBP_LIBRARY=/nonexistent/libwebp.so \
 	APPIMAGE_UPDATE_INFORMATION="$update_information" \

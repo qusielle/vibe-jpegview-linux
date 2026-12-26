@@ -996,7 +996,9 @@ OUTPUT="$PWD/out/JPEGView-${VERSION}-x86_64.AppImage" \
 sh linux/package-appimage.sh "$VERSION"
 ```
 
-The AppImage script accepts build and output directories containing spaces. For Debian packages,
+The AppImage script accepts build and output directories containing spaces. It finds the PangoFT2
+system-font library through `ldconfig`. Set `PANGOFT2_LIBRARY` to select a specific copy, including
+a fully versioned library file. For Debian packages,
 set `OUTPUT_DIR` to the desired destination when invoking `sh linux/package-deb.sh`.
 
 The AppDir includes an executable `AppRun`, one root desktop entry, a `.DirIcon`, and AppStream

@@ -115,13 +115,15 @@ fi
 # the AppImage dependency walk explicitly.
 PANGOFT2_LIBRARY=${PANGOFT2_LIBRARY:-}
 if [ -z "$PANGOFT2_LIBRARY" ]; then
-	PANGOFT2_LIBRARY=$(ldconfig -p 2>/dev/null | awk '/libpangoft2-1\.0\.so\.0/ {print $NF; exit}')
+	PANGOFT2_LIBRARY=$(ldconfig -p 2>/dev/null | awk '$1 == "libpangoft2-1.0.so.0" {
+		sub(/^[^=]*=>[[:space:]]+/, ""); print; exit
+	}')
 fi
 if [ -z "$PANGOFT2_LIBRARY" ] || [ ! -f "$PANGOFT2_LIBRARY" ]; then
 	echo "Could not locate libpangoft2-1.0.so.0. Set PANGOFT2_LIBRARY=/path/to/libpangoft2-1.0.so.0" >&2
 	exit 1
 fi
-cp -L "$PANGOFT2_LIBRARY" "$APPDIR/usr/lib/$(basename "$PANGOFT2_LIBRARY")"
+cp -L -- "$PANGOFT2_LIBRARY" "$APPDIR/usr/lib/libpangoft2-1.0.so.0"
 copy_runtime_dependencies "$PANGOFT2_LIBRARY"
 
 # Ubuntu releases with modular libheif packages keep the HEVC/AV1 codec
