@@ -3298,9 +3298,10 @@ fi
 DISPLAY=":$display_number" xdotool windowactivate "$window_id"
 assert_window_title_exact "JPEGView" "empty-directory startup did not finish scanning into the Browse dialog"
 DISPLAY=":$display_number" xdotool key BackSpace
-DISPLAY=":$display_number" xdotool type --delay 20 '00-empty-startup'
-DISPLAY=":$display_number" xdotool key Return
-DISPLAY=":$display_number" xdotool key BackSpace
+# Backspace belongs to the newly opened folder even if the parent listing
+# is still pending when Return arrives.
+DISPLAY=":$display_number" xdotool type --delay 1 '00-empty-startup'
+DISPLAY=":$display_number" xdotool key --delay 1 Return BackSpace
 DISPLAY=":$display_number" xdotool type --delay 20 '01-RED'
 DISPLAY=":$display_number" xdotool key Return
 assert_title_prefix "01-red.ppm" "empty-directory startup did not browse from the invoked directory"

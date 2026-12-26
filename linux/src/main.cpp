@@ -61,6 +61,7 @@
 #include "app_icon.h"
 #include "image_info_model.h"
 #include "file_dialog_model.h"
+#include "pending_browse_input.h"
 #include "archive_password_dialog_model.h"
 #include "recent_files.h"
 #include "system_font.h"
@@ -6673,8 +6674,7 @@ private:
 		fileDialogDirectoryLoader_.Clear(++fileDialogDirectoryGeneration_);
 		fileDialogListingPending_ = false;
 		fileDialogFocusAfterListing_.clear();
-		fileDialogActivateAfterListing_ = false;
-		fileDialogOpenDirectoryAfterListing_ = false;
+		pendingBrowseInput_.Clear();
 		fileDialogArchiveLoader_.Clear(++fileDialogArchiveGeneration_);
 		++fileDialogSummaryGeneration_;
 		fileDialogSummaryLoader_.Request({}, fileDialogSummaryGeneration_);
@@ -13340,7 +13340,7 @@ private:
 				std::move(result.sortOrders));
 			if (jpegview_linux::FileDialogShouldClearSelectionAfterListing(
 				result.policy.saveDialog, result.policy.includeNonImageFiles,
-				fileDialogActivateAfterListing_)) {
+				pendingBrowseInput_.Pending())) {
 				fileDialogModel_.ClearSelection();
 			} else if (!result.policy.includeNonImageFiles &&
 				!fileDialogFocusAfterListing_.empty()) {
@@ -13363,12 +13363,16 @@ private:
 				!jpegview_linux::HasSessionArchivePassword(result.directory)) {
 				BeginArchivePasswordDialog(result.directory);
 			}
-			if (fileDialogActivateAfterListing_) {
-				const bool openDirectoryImmediately = fileDialogOpenDirectoryAfterListing_;
-				fileDialogActivateAfterListing_ = false;
-				fileDialogOpenDirectoryAfterListing_ = false;
+			if (auto activation = pendingBrowseInput_.Take(result.generation)) {
 				if (fileDialogOpen_ && !archivePasswordDialog_.IsOpen()) {
-					ActivateFileDialogSelection(openDirectoryImmediately);
+					ActivateFileDialogSelection(activation->openDirectory);
+					// Replay through normal dispatch. Another Return can start a
+					// new wait, which then owns the rest of the sequence.
+					for (const auto& event : activation->following) {
+						if (!fileDialogOpen_ || fileDialogTab_ != FileDialogTab::Browse ||
+							archivePasswordDialog_.IsOpen() || confirmationOpen_) break;
+						HandleFileDialogEvents(event);
+					}
 				}
 			}
 		}
@@ -13525,6 +13529,7 @@ private:
 	}
 
 	void RefreshFileDialog() {
+		pendingBrowseInput_.Clear();
 		InvalidateFileDialogPreview();
 		fileDialogDirectoryLoader_.Clear(++fileDialogDirectoryGeneration_);
 		fileDialogArchiveLoader_.Clear(++fileDialogArchiveGeneration_);
@@ -13585,8 +13590,6 @@ private:
 		recentFileDialogModel_.SelectFirst(FileDialogVisibleRows());
 		fileDialogMessage_.clear();
 		fileDialogOpen_ = true;
-		fileDialogActivateAfterListing_ = false;
-		fileDialogOpenDirectoryAfterListing_ = false;
 		SDL_GetMouseState(&lastMouseX_, &lastMouseY_);
 		UpdateFileDialogCursor(lastMouseX_, lastMouseY_);
 		contextMenuOpen_ = false;
@@ -13601,8 +13604,7 @@ private:
 	void SwitchFileDialogTab(FileDialogTab tab) {
 		if (!FileDialogHasTabs() || fileDialogTab_ == tab) return;
 		fileDialogTab_ = tab;
-		fileDialogActivateAfterListing_ = false;
-		fileDialogOpenDirectoryAfterListing_ = false;
+		pendingBrowseInput_.Clear();
 		InvalidateFileDialogPreview();
 		RequestFileDialogFileSizes();
 	}
@@ -13672,8 +13674,6 @@ private:
 		fileDialogMessage_.clear();
 		fileDialogOverwriteConfirmed_ = false;
 		fileDialogOpen_ = true;
-		fileDialogActivateAfterListing_ = false;
-		fileDialogOpenDirectoryAfterListing_ = false;
 		SDL_GetMouseState(&lastMouseX_, &lastMouseY_);
 		UpdateFileDialogCursor(lastMouseX_, lastMouseY_);
 		contextMenuOpen_ = false;
@@ -13702,8 +13702,6 @@ private:
 		fileDialogMessage_.clear();
 		fileDialogOverwriteConfirmed_ = false;
 		fileDialogOpen_ = true;
-		fileDialogActivateAfterListing_ = false;
-		fileDialogOpenDirectoryAfterListing_ = false;
 		SDL_GetMouseState(&lastMouseX_, &lastMouseY_);
 		UpdateFileDialogCursor(lastMouseX_, lastMouseY_);
 		contextMenuOpen_ = false;
@@ -13732,8 +13730,6 @@ private:
 		fileDialogMessage_.clear();
 		fileDialogOverwriteConfirmed_ = false;
 		fileDialogOpen_ = true;
-		fileDialogActivateAfterListing_ = false;
-		fileDialogOpenDirectoryAfterListing_ = false;
 		SDL_GetMouseState(&lastMouseX_, &lastMouseY_);
 		UpdateFileDialogCursor(lastMouseX_, lastMouseY_);
 		contextMenuOpen_ = false;
@@ -13773,8 +13769,6 @@ private:
 		fileDialogOpen_ = true;
 		playback_.SetTemporarilyPaused(true, SDL_GetTicks());
 		fileDialogPausesPlayback_ = true;
-		fileDialogActivateAfterListing_ = false;
-		fileDialogOpenDirectoryAfterListing_ = false;
 		SDL_GetMouseState(&lastMouseX_, &lastMouseY_);
 		UpdateFileDialogCursor(lastMouseX_, lastMouseY_);
 		contextMenuOpen_ = false;
@@ -13802,8 +13796,6 @@ private:
 
 	void NavigateFileDialogDirectory(const fs::path& directory, bool returningToParent) {
 		const fs::path previousDirectory = fileDialogDirectory_;
-		fileDialogActivateAfterListing_ = false;
-		fileDialogOpenDirectoryAfterListing_ = false;
 		fileDialogDirectory_ = directory;
 		if (!fileDialogSave_) fileDialogModel_.ClearFilter();
 		fileDialogFocusAfterListing_ = returningToParent ? previousDirectory : fs::path{};
@@ -13815,8 +13807,7 @@ private:
 	void ActivateFileDialogSelection(bool openDirectoryImmediately = false) {
 		if (fileDialogListingPending_ && fileDialogTab_ == FileDialogTab::Browse &&
 			!fileDialogSave_) {
-			fileDialogActivateAfterListing_ = true;
-			fileDialogOpenDirectoryAfterListing_ = openDirectoryImmediately;
+			pendingBrowseInput_.Begin(fileDialogDirectoryGeneration_, openDirectoryImmediately);
 			return;
 		}
 		jpegview_linux::FileDialogModel& model = ActiveFileDialogModel();
@@ -13863,11 +13854,13 @@ private:
 		}
 	}
 
-	void HandleFileDialogEvents(const SDL_Event& event, bool& running) {
+	void HandleFileDialogEvents(const SDL_Event& event) {
+		const auto result = pendingBrowseInput_.Defer(event);
+		if (result == jpegview_linux::PendingBrowseInput::Result::Full) {
+			fileDialogMessage_ = "Too much pending input. Wait for the folder to load.";
+		}
+		if (result != jpegview_linux::PendingBrowseInput::Result::Dispatch) return;
 		switch (event.type) {
-		case SDL_QUIT:
-			running = false;
-			break;
 		case SDL_KEYDOWN: {
 			jpegview_linux::FileDialogModel& model = ActiveFileDialogModel();
 			const bool repeatableSelectionKey = event.key.keysym.sym == SDLK_UP ||
@@ -15880,7 +15873,8 @@ private:
 				continue;
 			}
 			if (modalRoute == jpegview_linux::ModalEventRoute::FileDialog) {
-				HandleFileDialogEvents(event, running);
+				if (event.type == SDL_QUIT) running = false;
+				else HandleFileDialogEvents(event);
 				continue;
 			}
 			if (modalRoute == jpegview_linux::ModalEventRoute::BatchCopy) {
@@ -16838,8 +16832,7 @@ private:
 	std::string archivePasswordPendingValue_;
 	bool archivePasswordValidationPending_ = false;
 	bool fileDialogListingPending_ = false;
-	bool fileDialogActivateAfterListing_ = false;
-	bool fileDialogOpenDirectoryAfterListing_ = false;
+	jpegview_linux::PendingBrowseInput pendingBrowseInput_;
 	fs::path fileDialogFocusAfterListing_;
 	jpegview_linux::DirectorySummaryLoader fileDialogSummaryLoader_;
 	jpegview_linux::FileDialogDirectoryLoader fileDialogDirectoryLoader_;

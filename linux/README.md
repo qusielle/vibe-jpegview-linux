@@ -340,7 +340,9 @@ they support.
    sorting run in the background, so the viewer can still process Escape while a large folder is
    opening. File sizes are reused from that listing; missing source descriptors are captured in the
    background with the selected and visible rows ahead of distant rows. A filter and Return entered
-   while Browse is loading are applied when its current rows arrive. The dialog can be resized from
+   while Browse is loading are applied when its current rows arrive. After Return, Browse keeps up
+   to 64 further filter edits and navigation keystrokes in order. Excess input is rejected with
+   a message. Escape and switching tabs cancel the pending input. The dialog can be resized from
    its lower-right corner. A pending save confirmation stays visible when listing finishes, and a
    filtered parameter-restore Return keeps its selected backup through asynchronous loading. The
    preview width can be adjusted by dragging the list/preview divider,

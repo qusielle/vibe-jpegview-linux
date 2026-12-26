@@ -636,6 +636,10 @@ should normally be added to one of these focused modules and covered by the matc
   closes. The custom slideshow interval (0.1–3600 seconds) and custom Movie rate (1–100 fps) are
   settings supplied by Viewer when its playback menu is built and when the matching start action is
   dispatched; the scheduler remains independent of settings storage.
+- `pending_browse_input` binds a deferred Return to the directory listing generation. It owns
+  up to 64 subsequent text and navigation events by value and rejects overflow. The viewer
+  detaches the batch before activation so a second pending Return can capture its successors.
+  Closing, switching tabs or replacing the listing cancels the previous batch.
 - `file_dialog_model`: filename filtering in Browse and full-path filtering in Recents, name/date
   sorting, UTF-8 editing, selection, paging, independently
   clamped viewport scrolling, proportional scrollbar thumb geometry and row-offset mapping, focus

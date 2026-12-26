@@ -1,5 +1,6 @@
 #include "test_harness.h"
 #include "test_support.h"
+#include "pending_browse_input.h"
 
 namespace {
 
@@ -1692,6 +1693,52 @@ void TestFileDialogDirectoryLoader() {
 		"destroying an idle directory loader did not wake and join its worker promptly");
 }
 
+void TestBrowseInputFollowsPendingActivation() {
+	using Pending = jpegview_linux::PendingBrowseInput;
+	Pending pending;
+	SDL_Event key{};
+	key.type = SDL_KEYDOWN;
+	key.key.keysym.sym = SDLK_BACKSPACE;
+	SDL_Event text{};
+	text.type = SDL_TEXTINPUT;
+	text.text.text[0] = 'a';
+	Expect(pending.Defer(text) == Pending::Result::Dispatch,
+		"normal filter input waited for a listing without an activation");
+	pending.Begin(40, false);
+	Expect(pending.Defer(key) == Pending::Result::Queued &&
+		pending.Defer(text) == Pending::Result::Queued,
+		"following Backspace or filter text could edit the pending Return target");
+	key.key.keysym.sym = SDLK_RETURN;
+	key.key.keysym.mod = 0x0040;
+	Expect(pending.Defer(key) == Pending::Result::Queued, "queued Ctrl+Return was lost");
+	text.text.text[0] = 'b';
+	pending.Defer(text);
+	key.key.keysym.sym = SDLK_ESCAPE;
+	Expect(pending.Defer(key) == Pending::Result::Dispatch && !pending.Take(39),
+		"Escape or a stale completion disturbed the current wait");
+	const auto first = pending.Take(40);
+	Expect(first && !first->openDirectory && first->following.size() == 4 &&
+		first->following[0].key.keysym.sym == SDLK_BACKSPACE &&
+		first->following[1].text.text[0] == 'a' &&
+		first->following[2].key.keysym.sym == SDLK_RETURN &&
+		first->following[2].key.keysym.mod == 0x0040 && !pending.Pending(),
+		"queued Browse actions changed order, arguments or ownership");
+	pending.Begin(41, true);
+	pending.Defer(first->following.back());
+	const auto second = pending.Take(41);
+	Expect(second && second->openDirectory && second->following.size() == 1 &&
+		second->following.front().text.text[0] == 'b', "second activation lost its suffix");
+	pending.Begin(42, false);
+	for (std::size_t i = 0; i < Pending::kCapacity; ++i) {
+		Expect(pending.Defer(text) == Pending::Result::Queued, "Browse input filled early");
+	}
+	Expect(pending.Defer(text) == Pending::Result::Full &&
+		pending.Defer(key) == Pending::Result::Dispatch, "full Browse queue blocked Escape");
+	pending.Clear();
+	Expect(!pending.Take(42) && pending.Defer(text) == Pending::Result::Dispatch,
+		"cancelled Browse input leaked to the next directory");
+}
+
 void TestFileDialogListingCompletionPreservesUserState() {
 	using Entry = jpegview_linux::FileDialogEntry;
 	std::string message = jpegview_linux::FileDialogListingLoadingMessage();
@@ -2498,6 +2545,7 @@ const TestCase kTests[] = {
 	{"file-dialog-directory-summaries", &TestFileDialogDirectorySummaries},
 	{"file-dialog-directory-loader", &TestFileDialogDirectoryLoader},
 	{"file-dialog-listing-completion-preserves-user-state", &TestFileDialogListingCompletionPreservesUserState},
+	{"browse-input-follows-pending-activation", &TestBrowseInputFollowsPendingActivation},
 	{"cold-archive-row-descriptors-are-captured-off-thread", &TestColdArchiveRowDescriptorsAreCapturedOffThread},
 	{"file-dialog-preview-selection-and-background-loading", &TestFileDialogPreviewSelectionAndBackgroundLoading},
 	{"file-dialog-preview-recaptures-recreated-source", &TestFileDialogPreviewRecapturesRecreatedSource},
