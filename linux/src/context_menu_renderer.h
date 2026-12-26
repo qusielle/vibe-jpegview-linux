@@ -4,6 +4,7 @@
 #include "sdl_abi.h"
 #include "viewer_chrome.h"
 
+#include <limits>
 #include <vector>
 
 namespace jpegview_linux {
@@ -18,6 +19,7 @@ struct ContextMenuColumnLayout {
 	int x = 0;
 	int width = 260;
 	int height = 0;
+	int page = 0;
 };
 
 struct ContextMenuRowMetrics {
@@ -30,10 +32,18 @@ struct ContextMenuRowMetrics {
 struct ContextMenuLayout {
 	std::vector<ContextMenuColumnLayout> columns;
 	std::vector<ContextMenuRowMetrics> rows;
+	int width = 0;
+	int page = 0;
+	int pageCount = 1;
+	int arrowWidth = 0;
+
+	void Reveal(int selection);
+	int PageStepAt(int localX) const;
 };
 
 ContextMenuLayout MeasureContextMenu(const std::vector<MenuItem>& items, const SystemFont& font,
-	int maximumContentHeight, int rowHeight, int separatorHeight);
+	int maximumContentHeight, int rowHeight, int separatorHeight,
+	int maximumWidth = std::numeric_limits<int>::max());
 
 // Paints a value snapshot from the context-menu controller. It does not read
 // Viewer state or dispatch menu commands.

@@ -10794,13 +10794,13 @@ private:
 		}
 		const int selectedCommand = menuSelected_ < 0 ? 0 : contextMenuItems_[menuSelected_].command;
 		contextMenuItems_ = ContextMenuItems(true, changedSource);
-		RepositionContextMenuToFit();
 		const auto selected = std::find_if(contextMenuItems_.begin(), contextMenuItems_.end(),
 			[selectedCommand](const MenuItem& item) {
 				return selectedCommand != 0 && item.command == selectedCommand;
 			});
 		menuSelected_ = selected == contextMenuItems_.end() ? -1 :
 			static_cast<int>(selected - contextMenuItems_.begin());
+		RepositionContextMenuToFit();
 		frameInvalidator_.Mark(jpegview_linux::FrameInvalidationReason::Overlay);
 	}
 
@@ -10817,13 +10817,16 @@ private:
 		int windowWidth = 0;
 		int windowHeight = 0;
 		SDL_GetWindowSize(window_, &windowWidth, &windowHeight);
+		const int previousPage = contextMenuLayout_.page;
 		contextMenuLayout_ = jpegview_linux::MeasureContextMenu(contextMenuItems_, UiFont(),
 			windowHeight - 2 * (kContextMenuVerticalPadding + kContextMenuWindowInset),
-			ContextMenuRowHeight(), kContextMenuSeparatorHeight);
-		int width = 0;
+			ContextMenuRowHeight(), kContextMenuSeparatorHeight,
+			windowWidth - 2 * kContextMenuWindowInset);
+		contextMenuLayout_.page = std::min(previousPage, contextMenuLayout_.pageCount - 1);
+		contextMenuLayout_.Reveal(menuSelected_);
+		const int width = contextMenuLayout_.width;
 		int contentHeight = 0;
 		for (const ContextMenuColumn& column : contextMenuLayout_.columns) {
-			width = std::max(width, column.x + column.width);
 			contentHeight = std::max(contentHeight, column.height);
 		}
 		const int height = contentHeight + 2 * kContextMenuVerticalPadding;
@@ -10840,6 +10843,7 @@ private:
 		const SDL_Rect menu = contextMenuRect_;
 		if (!PointInRect(x, y, menu)) return -1;
 		for (const ContextMenuColumn& column : contextMenuLayout_.columns) {
+			if (column.page != contextMenuLayout_.page) continue;
 			const int columnLeft = menu.x + column.x;
 			if (x < columnLeft || x >= columnLeft + column.width) continue;
 			int itemTop = menu.y + kContextMenuVerticalPadding;
@@ -10857,6 +10861,19 @@ private:
 
 	void UpdateContextMenuSelection(int x, int y) {
 		menuSelected_ = ContextMenuItemAt(x, y);
+	}
+
+	void ChangeContextMenuPage(int direction) {
+		const int page = contextMenuLayout_.page + direction;
+		if (page < 0 || page >= contextMenuLayout_.pageCount) return;
+		contextMenuLayout_.page = page;
+		menuSelected_ = -1;
+		for (const auto& column : contextMenuLayout_.columns) {
+			if (column.page != page) continue;
+			menuSelected_ = jpegview_linux::NextMenuSelectionInColumn(contextMenuItems_,
+				{column.begin, column.end, column.height}, -1, 1);
+			if (menuSelected_ >= 0) break;
+		}
 	}
 
 	void OpenContextMenu(bool advancedOptions = false) {
@@ -10945,8 +10962,9 @@ private:
 		if (command == jpegview_linux::kContextMenuShowAdvanced) {
 			contextMenuAdvancedOptions_ = true;
 			contextMenuItems_ = ContextMenuItems(contextMenuAdvancedOptions_);
-			RepositionContextMenuToFit();
 			menuSelected_ = -1;
+			contextMenuLayout_.page = 0;
+			RepositionContextMenuToFit();
 			return;
 		}
 		CloseContextMenu();
@@ -15871,6 +15889,8 @@ private:
 					} else if (event.key.keysym.sym == SDLK_END) {
 						menuSelected_ = jpegview_linux::NextMenuSelection(contextMenuItems_,
 							static_cast<int>(contextMenuItems_.size()), -1);
+					} else if (event.key.keysym.sym == SDLK_PAGEUP || event.key.keysym.sym == SDLK_PAGEDOWN) {
+						ChangeContextMenuPage(event.key.keysym.sym == SDLK_PAGEUP ? -1 : 1);
 					} else if (event.key.keysym.sym == SDLK_LEFT) {
 						MoveContextMenuSelectionAcrossColumns(-1);
 					} else if (event.key.keysym.sym == SDLK_RIGHT) {
@@ -15910,6 +15930,12 @@ private:
 				}
 				case SDL_MOUSEBUTTONDOWN:
 					if (event.button.button == SDL_BUTTON_LEFT) {
+						const int pageStep = PointInRect(event.button.x, event.button.y, contextMenuRect_) ?
+							contextMenuLayout_.PageStepAt(event.button.x - contextMenuRect_.x) : 0;
+						if (pageStep != 0) {
+							ChangeContextMenuPage(pageStep);
+							break;
+						}
 						const int item = ContextMenuItemAt(event.button.x, event.button.y);
 						if (item >= 0) {
 							menuSelected_ = item;
@@ -15924,6 +15950,7 @@ private:
 				default:
 					break;
 				}
+				contextMenuLayout_.Reveal(menuSelected_);
 				continue;
 			}
 			switch (event.type) {

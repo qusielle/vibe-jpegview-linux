@@ -317,7 +317,8 @@ they support.
    Windows-only administration entries without persisting the expanded state. Long menus split into
    columns, support Left and (when released outside the menu) Right column movement plus repeating
    Up/Down movement, remain inside the window when expanded, open at the current pointer, and can be
-   opened from the keyboard menu key.
+   opened from the keyboard menu key. When the columns exceed the window width, use the side
+   arrows or Page Up/Page Down to see more commands. Keyboard selection reveals its page automatically.
    Releasing Right over an enabled row activates it; releasing outside the menu moves to the next
    column, so holding Right while moving the pointer onto an item works like a click.
    Enabled command items with a Latin letter show an underlined mnemonic; pressing a unique letter

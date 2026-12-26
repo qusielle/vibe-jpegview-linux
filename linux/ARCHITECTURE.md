@@ -1013,6 +1013,9 @@ here: the Right key's release activates the row under the pointer, or moves to t
 released outside the menu, while key-held pointer movement remains available for click-like selection.
 Right-click opens the compact menu, while Shift+right-click selects the expanded menu at invocation;
 the mouse adapter reads SDL's modifier state before constructing the menu.
+The measured layout groups whole columns into pages only when they exceed the window width.
+Painting and hit testing use the same visible page and side arrows. Selection changes, resizes
+and Open With completions reveal the selected command without remeasuring on each key press.
 
 Double-page rotation keeps the current page's already-transformed renderer texture as the spread
 anchor and applies the same quarter-turn to its partner in `display_image_cache`. Source page

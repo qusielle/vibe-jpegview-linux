@@ -8,8 +8,26 @@
 
 namespace jpegview_linux {
 
+void ContextMenuLayout::Reveal(int selection) {
+	if (selection < 0 || pageCount == 1) return;
+	for (const auto& column : columns) {
+		if (static_cast<std::size_t>(selection) >= column.begin &&
+			static_cast<std::size_t>(selection) < column.end) {
+			page = column.page;
+			return;
+		}
+	}
+}
+
+int ContextMenuLayout::PageStepAt(int localX) const {
+	if (localX < 0 || localX >= width) return 0;
+	if (localX < arrowWidth && page > 0) return -1;
+	if (localX >= width - arrowWidth && page + 1 < pageCount) return 1;
+	return 0;
+}
+
 ContextMenuLayout MeasureContextMenu(const std::vector<MenuItem>& items, const SystemFont& font,
-	int maximumContentHeight, int rowHeight, int separatorHeight) {
+	int maximumContentHeight, int rowHeight, int separatorHeight, int maximumWidth) {
 	ContextMenuLayout result;
 	result.rows.resize(items.size());
 	int columnX = 0;
@@ -39,6 +57,40 @@ ContextMenuLayout MeasureContextMenu(const std::vector<MenuItem>& items, const S
 			}
 		}
 		result.columns.push_back(column);
+		result.width = columnX + column.width;
+		columnX += column.width + 1;
+	}
+	if (result.width <= maximumWidth) return result;
+
+	// Keep whole columns together. Page changes reuse the measured rows and
+	// the same hit regions, even when the last page has fewer columns.
+	result.width = std::max(1, maximumWidth);
+	if (result.columns.size() > 1) result.arrowWidth = std::min(24, result.width / 4);
+	const int available = result.width - 2 * result.arrowWidth;
+	columnX = result.arrowWidth;
+	for (auto& column : result.columns) {
+		if (column.width > available) {
+			column.width = available;
+			for (auto index = column.begin; index < column.end; ++index) {
+				auto& row = result.rows[index];
+				if (row.label.empty()) continue;
+				// Preserve the command name ahead of its optional shortcut.
+				if (font.TextWidth(row.label) + row.shortcutWidth + 40 > available)
+					row.shortcutWidth = 0;
+				if (font.TextWidth(row.label) > available - 24) {
+					row.label = font.ClipText(row.label, available - 24);
+					const auto& item = items[index];
+					if (item.mnemonicOffset >= 0 && static_cast<std::size_t>(item.mnemonicOffset) +
+						(item.checked ? 4u : 0u) + 3 >= row.label.size()) row.underlineWidth = 0;
+				}
+			}
+		}
+		if (columnX + column.width > result.width - result.arrowWidth) {
+			++result.pageCount;
+			columnX = result.arrowWidth;
+		}
+		column.page = result.pageCount - 1;
+		column.x = columnX;
 		columnX += column.width + 1;
 	}
 	return result;
@@ -50,7 +102,17 @@ void ContextMenuRendererAdapter::Render(const std::vector<MenuItem>& items,
 	int separatorHeight, int verticalPadding) {
 	chromeRenderer_.FillRect(menu, UiColor{12, 12, 12, 220});
 	chromeRenderer_.DrawRect(menu, 185, 185, 185);
+	for (int side : {-1, 1}) {
+		const int x = side < 0 ? layout.arrowWidth / 2 : menu.w - 1 - layout.arrowWidth / 2;
+		if (!layout.PageStepAt(x)) continue;
+		const int y = menu.y + menu.h / 2;
+		for (int dy : {-7, 7}) {
+			chromeRenderer_.DrawLine(menu.x + x - 3 * side, y + dy,
+				menu.x + x + 4 * side, y, 235, 235, 235);
+		}
+	}
 	for (const ContextMenuColumnLayout& column : layout.columns) {
+		if (column.page != layout.page) continue;
 		const int columnX = menu.x + column.x;
 		int itemTop = menu.y + verticalPadding;
 		for (std::size_t index = column.begin; index < column.end; ++index) {
@@ -77,7 +139,7 @@ void ContextMenuRendererAdapter::Render(const std::vector<MenuItem>& items,
 					SDL_Rect{columnX + 12 + row.underlineX, underlineY, row.underlineWidth, 1},
 					UiColor{textColor, textColor, textColor, 255});
 			}
-			if (!item.shortcut.empty()) {
+			if (row.shortcutWidth > 0) {
 				const Uint8 shortcutColor = item.enabled ? 175 : 90;
 				textRenderer_.Draw(item.shortcut,
 					columnX + column.width - 12 - row.shortcutWidth, textY, 1,
@@ -85,7 +147,7 @@ void ContextMenuRendererAdapter::Render(const std::vector<MenuItem>& items,
 			}
 			itemTop += rowHeight;
 		}
-		if (&column != &layout.columns.back()) {
+		if (column.x + column.width < menu.w - layout.arrowWidth) {
 			chromeRenderer_.DrawLine(columnX + column.width,
 				menu.y + verticalPadding, columnX + column.width,
 				menu.y + menu.h - verticalPadding, 75, 75, 75);

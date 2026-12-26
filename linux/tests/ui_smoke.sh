@@ -8303,6 +8303,24 @@ DISPLAY=":$display_number" xdotool key ctrl+Return
 font_settings_path="$font_settings_config/jpegview-linux/settings.conf"
 wait_for_setting_lines "$font_settings_path" ui_font=system ui_font_size=24
 assert_title_prefix "01-red.ppm" "applying the system font choice did not return to the viewer"
+if [ "$visual_assertions" -eq 1 ]; then
+	# At 24 px the full menu spans several screen widths. The last command's
+	# blue highlight must still be visible against the red image and gray menu.
+	DISPLAY=":$display_number" xdotool keydown shift click 3 keyup shift key End
+	menu_selection_visible=0
+	for _ in 1 2 3 4 5; do
+		sleep 0.1
+		DISPLAY=":$display_number" import -window "$window_id" "$temporary/menu-last-page.png"
+		menu_selection_visible=$(convert "$temporary/menu-last-page.png" -resize 160x100! \
+			-fx 'b-g>0.06 && g-r>0.03 ? 1 : 0' -format '%[fx:mean>0.001]' info:)
+		if [ "$menu_selection_visible" = 1 ]; then break; fi
+	done
+	if [ "$menu_selection_visible" != 1 ]; then
+		echo "UI smoke test: End left the large-font menu selection off screen" >&2
+		exit 1
+	fi
+	DISPLAY=":$display_number" xdotool key Escape
+fi
 stop_viewer
 
 echo "UI smoke tests passed"

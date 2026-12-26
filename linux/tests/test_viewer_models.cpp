@@ -1773,6 +1773,30 @@ void TestMeasuredContextMenuLayout() {
 	Expect(resized.columns.size() == 1 && resized.columns.front().height == 70 &&
 		resized.rows.front().underlineX == font.TextWidth("[X] "),
 		"remeasured menu did not follow new font and window dimensions");
+
+	items.push_back({"Third", 3});
+	items.push_back({"Fourth", 4});
+	auto narrow = jpegview_linux::MeasureContextMenu(items, font, 35, 35, 4, 600);
+	Expect(narrow.pageCount == 3 && narrow.width == 600 &&
+		narrow.columns[1].page == 1 && narrow.columns[2].page == 1 &&
+		narrow.PageStepAt(0) == 0 && narrow.PageStepAt(599) == 1 &&
+		narrow.PageStepAt(600) == 0 && narrow.PageStepAt(narrow.arrowWidth) == 0,
+		"overflow did not group whole columns inside the window and reserve page controls");
+	for (const auto& column : narrow.columns) {
+		Expect(column.x >= narrow.arrowWidth &&
+			column.x + column.width <= narrow.width - narrow.arrowWidth,
+			"a menu column overlapped the page controls");
+	}
+	Expect(narrow.rows.front().shortcutWidth == 0 &&
+		font.TextWidth(narrow.rows.front().label) <= narrow.columns.front().width - 24,
+		"an oversized menu item overflowed its column");
+	narrow.Reveal(3);
+	Expect(narrow.page == 2 && narrow.PageStepAt(0) == -1 && narrow.PageStepAt(599) == 0,
+		"the last keyboard selection was off screen");
+	narrow.Reveal(-1);
+	Expect(narrow.page == 2, "clearing hover changed the visible page");
+	narrow.Reveal(0);
+	Expect(narrow.page == 0, "the first command stayed hidden after reversing direction");
 }
 
 void TestCropContextMenuCommandsAndModes() {
