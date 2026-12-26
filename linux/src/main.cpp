@@ -6169,11 +6169,10 @@ private:
 			std::size_t activeIndex) {
 			if (!result.image || result.image->key != result.key) {
 				thumbnailScheduler_.Fail(requestForResult(result, activeIndex), now);
-				thumbnailPreparation_.Retire(result.image);
 				return true;
 			}
 			const jpegview_linux::ThumbnailPixelStoreOutcome outcome =
-				thumbnailRepository_->Store(result.image);
+				thumbnailRepository_->StoreCompletion(result);
 			if (outcome == jpegview_linux::ThumbnailPixelStoreOutcome::Stored ||
 				outcome == jpegview_linux::ThumbnailPixelStoreOutcome::AlreadyPresent) {
 				EvictThumbnails(thumbnailScheduler_.Store(result.key));

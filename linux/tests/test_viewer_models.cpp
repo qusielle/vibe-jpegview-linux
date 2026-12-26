@@ -3906,10 +3906,27 @@ void TestLargeThumbnailRepositoryRetiresWithoutQuadraticQueueSearch() {
 			}
 			delete retired;
 		});
-		Expect(repository.Store(retained) ==
+		jpegview_linux::ThumbnailPreparationResult completion;
+		completion.key = image->key;
+		completion.image = std::move(retained);
+		Expect(repository.StoreCompletion(completion) ==
 			jpegview_linux::ThumbnailPixelStoreOutcome::Stored,
 			"large thumbnail-retirement fixture stopped retaining entries");
+		worker.Retire(completion.image);
 	}
+	Expect(worker.GetDiagnostics().retiredThumbnailImages == 0 &&
+		repository.Diagnostics().imageCount == imageCount,
+		"live thumbnails entered the retirement queue while still in the catalog");
+	jpegview_linux::ThumbnailPreparationResult duplicate;
+	duplicate.key = jpegview_linux::SourceKey("bulk-retirement-0");
+	duplicate.image = repository.Find(duplicate.key);
+	Expect(repository.StoreCompletion(duplicate) ==
+		jpegview_linux::ThumbnailPixelStoreOutcome::AlreadyPresent && !duplicate.image,
+		"a duplicate completion queued the repository's retained allocation for retirement");
+	duplicate.image = std::make_shared<Image>(*repository.Find(duplicate.key));
+	Expect(repository.StoreCompletion(duplicate) ==
+		jpegview_linux::ThumbnailPixelStoreOutcome::AlreadyPresent && duplicate.image,
+		"a separate duplicate allocation lost its caller-side retirement owner");
 	const auto clearStarted = std::chrono::steady_clock::now();
 	std::size_t releasedImages = 0;
 	std::size_t queuedAtEndOfRelease = 0;

@@ -10,6 +10,17 @@
 
 namespace jpegview_linux {
 
+ThumbnailPixelStoreOutcome ThumbnailRepository::StoreCompletion(
+	ThumbnailPreparationResult& completion) {
+	const ThumbnailPixelStoreOutcome outcome = Store(completion.image);
+	if (outcome == ThumbnailPixelStoreOutcome::Stored ||
+		(outcome == ThumbnailPixelStoreOutcome::AlreadyPresent &&
+		 Find(completion.key) == completion.image)) {
+		completion.image.reset();
+	}
+	return outcome;
+}
+
 ThumbnailPixelStoreOutcome InMemoryThumbnailRepository::Store(const ImagePtr& image) {
 	if (!image || image->key.Empty() || maximumWidth_ <= 0 || maximumHeight_ <= 0) {
 		return ThumbnailPixelStoreOutcome::InvalidImage;

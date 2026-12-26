@@ -10,6 +10,7 @@
 namespace jpegview_linux {
 
 struct PreparedThumbnailImage;
+struct ThumbnailPreparationResult;
 
 enum class ThumbnailPixelStoreOutcome {
 	Stored,
@@ -33,6 +34,8 @@ public:
 
 	virtual ~ThumbnailRepository() = default;
 	virtual ThumbnailPixelStoreOutcome Store(const ImagePtr& image) = 0;
+	// Consume the completion's pixels only when the repository owns that allocation.
+	ThumbnailPixelStoreOutcome StoreCompletion(ThumbnailPreparationResult& completion);
 	virtual ImagePtr Find(const SourceKey& key) const = 0;
 	virtual ImagePtr Erase(const SourceKey& key) = 0;
 	virtual void Clear(const ReleaseHandler& beforeRelease = {}) = 0;

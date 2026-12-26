@@ -291,8 +291,9 @@ they support.
    Completed neighbor display frames feed a very-low-priority thumbnail worker when available.
    Remaining thumbnails are read, decoded, and resampled by that same single background worker;
    JPEG thumbnails retain reduced-DCT decoding. Its unconsumed completion staging is capped at two
-   results and 16 MiB of pixels, with oversized requests skipped before preparation. Canceled and
-   uploaded thumbnail pixels retire on a worker even if the event loop stops. The SDL thread validates
+   results and 16 MiB of pixels, with oversized requests skipped before preparation. Stored thumbnails
+   stay available without periodic retirement scans. Discarded or evicted pixels retire on a worker
+   even if the event loop stops. The SDL thread validates
    results and uploads their textures, so an unrelated slow thumbnail read does not block input or
    presentation. Its divider
    is mouse-resizable, its width and visibility persist, and thumbnail row height follows panel width

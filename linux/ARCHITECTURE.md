@@ -1376,6 +1376,9 @@ upload. The `ThumbnailRepository` interface owns non-blocking lookup, storage, g
 and diagnostics for prepared thumbnail pixels. Viewer currently receives an
 `InMemoryThumbnailRepository` from the repository factory; it retains generated BGRA pixels for the
 active catalog, keyed by exact `SourceKey`, and clears them when required panel geometry changes.
+When the repository accepts a completion's allocation, the completion releases its reference.
+A duplicate allocation for an already stored key still goes to retirement. This keeps live catalog
+entries out of the retirement worker's polling queue until eviction.
 Sorting and navigation preserve those CPU pixels. Removed or replaced source identities are evicted
 from the repository, and large buffers are handed to the thumbnail retirement worker before the SDL
 thread drops its final repository reference. Any future persistent implementation must keep disk
