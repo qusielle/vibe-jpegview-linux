@@ -1944,8 +1944,27 @@ void TestProcessingRecipeFileOperationsUseWorkerResults() {
 		exported->path == recipePath,
 		"recipe export did not complete as a worker-owned file operation");
 
+	const fs::path pipePath = temporary.path() / "replaced-recipe.json";
+	Expect(::mkfifo(pipePath.c_str(), 0600) == 0, "cannot create recipe FIFO");
+	const std::uint64_t pipeId = service.Request(
+		jpegview_linux::ImportProcessingRecipeOperation{pipePath}, 86);
+	const bool pipeIdle = pipeId != 0 && service.WaitUntilIdle(std::chrono::seconds(3));
+	if (!pipeIdle) {
+		// Release a regressed blocking open before reporting the timeout.
+		service.Cancel(pipeId);
+		const int writer = ::open(pipePath.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
+		service.Stop();
+		if (writer >= 0) (void)::close(writer);
+	}
+	const auto pipeResult = service.TakeReady();
+	Expect(pipeIdle && pipeResult && pipeResult->id == pipeId && !pipeResult->success &&
+		!pipeResult->cancelled && !pipeResult->processingRecipe,
+		"recipe import did not reject a FIFO without waiting for a writer");
+
+	const fs::path recipeLink = temporary.path() / "linked-recipe.json";
+	fs::create_symlink(recipePath, recipeLink);
 	const std::uint64_t importId = service.Request(
-		jpegview_linux::ImportProcessingRecipeOperation{recipePath}, 82);
+		jpegview_linux::ImportProcessingRecipeOperation{recipeLink}, 82);
 	const bool importIdle = importId != 0 && service.WaitUntilIdle(std::chrono::seconds(3));
 	const std::optional<jpegview_linux::FileOperationResult> imported = service.TakeReady();
 	Expect(importIdle && imported.has_value() && imported->id == importId &&

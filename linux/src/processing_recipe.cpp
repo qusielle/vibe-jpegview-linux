@@ -4,10 +4,10 @@
 #include <cerrno>
 #include <cmath>
 #include <cstring>
-#include <fstream>
 #include <iomanip>
 #include <locale>
 #include <map>
+#include <memory>
 #include <sstream>
 #include <cstdint>
 #include <cstdio>
@@ -464,34 +464,46 @@ bool ReadProcessingRecipeJson(const fs::path& filename,
 		errorMessage = "processing recipe read was cancelled";
 		return false;
 	}
-	std::ifstream input(filename, std::ios::binary);
-	if (!input) {
+	// The file chosen in the dialog may have been replaced before the worker
+	// opens it. A FIFO must not hold the worker in open() or read() during shutdown.
+	const int descriptor = ::open(filename.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY);
+	if (descriptor < 0) {
 		errorMessage = "cannot open processing recipe";
+		return false;
+	}
+	const auto closeInput = [](std::FILE* file) { std::fclose(file); };
+	std::unique_ptr<std::FILE, decltype(closeInput)> input(::fdopen(descriptor, "rb"), closeInput);
+	if (!input) {
+		(void)::close(descriptor);
+		errorMessage = "cannot open processing recipe";
+		return false;
+	}
+	struct stat status{};
+	if (::fstat(descriptor, &status) != 0 || !S_ISREG(status.st_mode)) {
+		errorMessage = "processing recipe must be a regular file";
 		return false;
 	}
 	std::string json;
 	char buffer[4096];
-	while (input) {
+	for (;;) {
 		if (!Continue(shouldContinue)) {
 			errorMessage = "processing recipe read was cancelled";
 			return false;
 		}
-		input.read(buffer, sizeof(buffer));
-		const std::streamsize count = input.gcount();
-		if (count > 0) {
-			if (json.size() + static_cast<std::size_t>(count) > kMaximumRecipeBytes) {
-				errorMessage = "processing recipe is larger than 64 KiB";
-				return false;
-			}
-			json.append(buffer, static_cast<std::size_t>(count));
+		const std::size_t count = std::fread(buffer, 1, sizeof(buffer), input.get());
+		if (std::ferror(input.get())) {
+			errorMessage = "cannot read processing recipe";
+			return false;
 		}
+		if (json.size() + count > kMaximumRecipeBytes) {
+			errorMessage = "processing recipe is larger than 64 KiB";
+			return false;
+		}
+		json.append(buffer, count);
+		if (count < sizeof(buffer)) break;
 	}
 	if (!Continue(shouldContinue)) {
 		errorMessage = "processing recipe read was cancelled";
-		return false;
-	}
-	if (!input.eof()) {
-		errorMessage = "cannot read processing recipe";
 		return false;
 	}
 	return ParseProcessingRecipeJson(json, recipe, errorMessage);

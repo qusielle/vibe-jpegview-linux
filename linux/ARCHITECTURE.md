@@ -286,7 +286,9 @@ should normally be added to one of these focused modules and covered by the matc
   per versioned JSON file. Recipes are validated before application and remain separate from
   per-image path keys and database restore.
   Recipe file reads and writes run through `FileOperationService`; completions carry recipe values to
-  the event thread. Recipe dialogs pause playback, export their captured preset, and bind imports to
+  the event thread. Imports open the input in nonblocking mode and verify the opened descriptor
+  refers to a regular file so a FIFO cannot block worker shutdown. Recipe dialogs pause playback,
+  export their captured preset, and bind imports to
   the selected path, source key, and image-session generation that opened the dialog.
 - `image_decoder`, `image_writer`, and `image_formats`: codec boundaries and format policy.
   `image_formats` owns both the extension policy used by listings and bounded content-signature

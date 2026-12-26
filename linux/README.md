@@ -1357,7 +1357,8 @@ values to the current image for preview. `Export current processing recipe...` w
 values to one portable JSON file; its filename supplies the recipe name. Recipes include the
 picture-level sliders, auto-correction and local-density flags, and unsharp-mask values. Applying a
 recipe does not change the defaults or per-image database; use the existing save action if you want
-to retain it for that image. Recipe files are read and written in the background, and the recipe
+to retain it for that image. Import accepts regular files up to 64 KiB, including symlinks to
+regular files. Recipe files are read and written in the background, and the recipe
 dialog temporarily pauses slideshow and Movie playback. Export captures the current adjustments
 when the dialog opens; import is applied only while the same image remains selected. Crop, rotation,
 and other destructive edits are not part of a recipe.
