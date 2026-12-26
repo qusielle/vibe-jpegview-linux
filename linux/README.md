@@ -1204,7 +1204,8 @@ lower edge of the window; the context menu can disable this automatic reveal mod
 disables the panel entirely, and the panel is temporarily suppressed while a modal menu or file
 browser is open. F1 opens the Linux quick-help panel. Right-click or the keyboard Context Menu key
 opens the compact core JPEGView context menu; Shift+right-click opens its full expanded form
-immediately. Show Advanced Options temporarily restores Open image
+immediately. Modified clicks and wheel actions keep the modifiers held at the time of the input,
+even when you release them before the viewer finishes drawing. Show Advanced Options temporarily restores Open image
 with, Print, batch rename/copy, date and wallpaper commands, extended navigation and sorting, image
 transforms and correction, extra zoom and window controls, slideshow controls, and settings
 administration, including the user-local default-viewer registration and disabled Windows-only

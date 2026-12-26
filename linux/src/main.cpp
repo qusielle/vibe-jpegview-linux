@@ -1,5 +1,6 @@
 #include "sdl_abi.h"
 #include "sdl_drop_batch.h"
+#include "sdl_pointer_modifiers.h"
 #include "file_list.h"
 #include "file_list_scan_worker.h"
 #include "file_list_sort_worker.h"
@@ -11682,7 +11683,7 @@ private:
 			break;
 		case SDL_MOUSEWHEEL: {
 			const int ticks = std::clamp(event.wheel.y, -20, 20);
-			const bool shift = (static_cast<Uint16>(SDL_GetModState()) & 0x0003u) != 0;
+			const bool shift = (pointerModifiers_.Current() & 0x0003u) != 0;
 			const double increment = shift ? 1.0 : 0.1;
 			if (ticks != 0 && freeRotationDialog_.NudgeAngle(ticks * increment)) {
 				(void)RequestFreeRotationPreview();
@@ -12039,7 +12040,7 @@ private:
 			break;
 		case SDL_MOUSEWHEEL: {
 			const int ticks = std::clamp(event.wheel.y, -20, 20);
-			const bool shift = (static_cast<Uint16>(SDL_GetModState()) & 0x0003u) != 0;
+			const bool shift = (pointerModifiers_.Current() & 0x0003u) != 0;
 			const double delta = ticks * (shift ? 0.001 : 0.005);
 			if (perspectiveCorrectionActiveSlider_ == 0) {
 				if (perspectiveCorrectionDialog_.NudgeLeftDelta(delta)) {
@@ -15061,7 +15062,7 @@ private:
 			screenX >= destination.x + destination.width ||
 			screenY >= destination.y + destination.height) return false;
 
-		const Uint16 modifiers = static_cast<Uint16>(SDL_GetModState());
+		const Uint16 modifiers = pointerModifiers_.Current();
 		const bool control = (modifiers & 0x00c0u) != 0;
 		const bool shift = (modifiers & 0x0003u) != 0;
 		const jpegview_linux::SelectionPoint point = jpegview_linux::CropSelectionModel::ScreenToImage(
@@ -15153,7 +15154,7 @@ private:
 			SDL_SetCursor(cursor != nullptr ? cursor : SDL_GetDefaultCursor());
 			return;
 		}
-		const Uint16 modifiers = static_cast<Uint16>(SDL_GetModState());
+		const Uint16 modifiers = pointerModifiers_.Current();
 		const bool forcedByModifier = (modifiers & (0x00c0u | 0x0003u)) != 0;
 		const bool imageNeedsPanning = destination.width > imageArea.w ||
 			destination.height > imageArea.h;
@@ -15728,6 +15729,7 @@ private:
 			return SDL_PollEvent(&event) != 0;
 		};
 		while (running && readNextEvent()) {
+			pointerModifiers_.Observe(event);
 			if (event.type == SDL_MOUSEMOTION) {
 				jpegview_linux::MouseMotionSample motion{event.motion.x, event.motion.y,
 					event.motion.xrel, event.motion.yrel, event.motion.state};
@@ -16150,8 +16152,7 @@ private:
 					imageCenterX_ = event.button.x;
 					imageCenterY_ = event.button.y;
 				} else if (event.button.button == SDL_BUTTON_RIGHT) {
-					const bool shiftHeld =
-						(static_cast<Uint16>(SDL_GetModState()) & 0x0003u) != 0;
+					const bool shiftHeld = (pointerModifiers_.Current() & 0x0003u) != 0;
 					if (shiftHeld) OpenContextMenu(true);
 					else if (cropSelection_.HasSelection()) OpenCropContextMenu();
 					else OpenContextMenu();
@@ -16210,7 +16211,7 @@ private:
 					IsMagnifyingGlassVisibleAt(lastMouseX_, lastMouseY_)) {
 					int wheelTicks = std::clamp(event.wheel.y, -10, 10);
 					if (event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED) wheelTicks = -wheelTicks;
-					const Uint16 modifiers = static_cast<Uint16>(SDL_GetModState());
+					const Uint16 modifiers = pointerModifiers_.Current();
 					const jpegview_linux::MagnifyingGlassWheelModifiers wheelModifiers{
 						(modifiers & 0x00C0u) != 0, (modifiers & 0x0300u) != 0,
 						(modifiers & 0x0003u) != 0};
@@ -16233,7 +16234,7 @@ private:
 					UpdateMagnifyingGlassCursor(lastMouseX_, lastMouseY_);
 					break;
 				}
-				if ((SDL_GetModState() & 0x00C0u) != 0) {
+				if ((pointerModifiers_.Current() & 0x00C0u) != 0) {
 					ZoomByStep(event.wheel.y > 0 ? 1 : event.wheel.y < 0 ? -1 : 0,
 						lastMouseX_, lastMouseY_);
 				} else if (event.wheel.y > 0) {
@@ -16751,6 +16752,7 @@ private:
 	std::string currentSourceSpectrumDisplayCacheKey_;
 	std::uint64_t imageSpectrumPresentationRevision_ = 0;
 	jpegview_linux::HeldNavigationController heldNavigation_;
+	jpegview_linux::SdlPointerModifiers pointerModifiers_;
 	bool confirmationOpen_ = false;
 	int confirmationCommand_ = 0;
 	std::string confirmationMessage_;

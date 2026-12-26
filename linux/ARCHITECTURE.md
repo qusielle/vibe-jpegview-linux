@@ -1025,8 +1025,10 @@ previews; opaque textures retain the non-blended path. It should translate SDL e
 on the modules above rather than duplicate their state. Context-menu pointer hit testing also lives
 here: the Right key's release activates the row under the pointer, or moves to the next column when
 released outside the menu, while key-held pointer movement remains available for click-like selection.
-Right-click opens the compact menu, while Shift+right-click selects the expanded menu at invocation;
-the mouse adapter reads SDL's modifier state before constructing the menu.
+Right-click opens the compact menu, while Shift+right-click selects the expanded menu at invocation.
+`sdl_pointer_modifiers` follows keyboard events in dispatch order so a queued release cannot
+change an earlier click or wheel command. It falls back to SDL's current state at startup and
+after focus loss. Held navigation still polls live key state after presentation.
 The measured layout groups whole columns into pages only when they exceed the window width.
 Painting and hit testing use the same visible page and side arrows. Selection changes, resizes
 and Open With completions reveal the selected command without remeasuring on each key press.

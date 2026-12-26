@@ -6,6 +6,7 @@
 #include "perspective_dialog_layout.h"
 #include "context_menu_renderer.h"
 #include "sdl_drop_batch.h"
+#include "sdl_pointer_modifiers.h"
 
 #include <limits>
 
@@ -5533,6 +5534,28 @@ void TestEventLoopInvalidationDeadlinesWakeupsAndMotion() {
 		"large motion accumulation overflowed the SDL relative-coordinate range");
 }
 
+void TestPointerModifierEventOrder() {
+	jpegview_linux::SdlPointerModifiers modifiers;
+	SDL_Event event{};
+	event.type = SDL_KEYDOWN;
+	event.key.keysym.mod = 0x0041u;
+	modifiers.Observe(event);
+	event.type = SDL_MOUSEBUTTONDOWN;
+	modifiers.Observe(event);
+	Expect(modifiers.Current() == 0x0041u, "queued click missed the preceding Shift and Ctrl");
+	event.type = SDL_KEYUP;
+	event.key.keysym.mod = 0x0040u;
+	modifiers.Observe(event);
+	event.type = SDL_MOUSEWHEEL;
+	modifiers.Observe(event);
+	Expect(modifiers.Current() == 0x0040u, "wheel event lost Ctrl after releasing only Shift");
+	event.type = SDL_WINDOWEVENT;
+	event.window.event = SDL_WINDOWEVENT_FOCUS_LOST;
+	modifiers.Observe(event);
+	Expect(modifiers.Current() == static_cast<Uint16>(SDL_GetModState()),
+		"focus loss retained a modifier that might have been released in another window");
+}
+
 void TestDropBatchOwnership() {
 	jpegview_linux::SdlDropBatch batch;
 	const auto deliver = [&](Uint32 type, bool viewerActive, const char* payload = nullptr) {
@@ -5957,6 +5980,7 @@ const TestCase kTests[] = {
 	{"display-texture-completion-preserves-idle-frame", &TestDisplayTextureCompletionPreservesIdleFrame},
 	{"event-loop-invalidation-deadlines-wakeups-and-motion", &TestEventLoopInvalidationDeadlinesWakeupsAndMotion},
 	{"drop-batch-ownership", &TestDropBatchOwnership},
+	{"pointer-modifier-event-order", &TestPointerModifierEventOrder},
 	{"modal-event-router-precedence", &TestModalEventRouterPrecedence},
 	{"go-to-image-number-model", &TestGoToImageNumberModel},
 	{"pixel-color-sampler-bgra-rgba-and-bounds", &TestPixelColorSamplerReadsBgraAsRgba},
