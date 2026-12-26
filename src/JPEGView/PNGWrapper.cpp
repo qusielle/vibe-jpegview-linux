@@ -109,11 +109,22 @@ void BlendOver(unsigned char** rows_dst, unsigned char** rows_src, unsigned int 
 
 void* PngReader::ReadNextFrame(void** exif_chunk, png_uint_32* exif_size)
 {
+	// libpng can fail during any frame, after the header reader has returned.
+	if (setjmp(png_jmpbuf(cache.png_ptr))) {
+		DeleteCache();
+		throw std::runtime_error("Image contains errors.");
+	}
 	unsigned int j;
 	if (exif_chunk != NULL && exif_size != NULL) {
 		png_get_eXIf_1(cache.png_ptr, cache.info_ptr, exif_size, (png_bytep*)exif_chunk);
 	}
 #ifdef PNG_APNG_SUPPORTED
+	if (cache.frame_index < cache.first) {
+		// Consume the default image without publishing or compositing it.
+		png_read_image(cache.png_ptr, cache.rows_frame);
+		memset(cache.p_image, 0, cache.size);
+		++cache.frame_index;
+	}
 	if (png_get_valid(cache.png_ptr, cache.info_ptr, PNG_INFO_acTL))
 	{
 		png_read_frame_head(cache.png_ptr, cache.info_ptr);
@@ -158,135 +169,78 @@ void* PngReader::ReadNextFrame(void** exif_chunk, png_uint_32* exif_size)
 	return pixels;
 }
 
-bool PngReader::BeginReading(void* buffer, size_t sizebytes, bool& outOfMemory)
+bool PngReader::BeginReading(bool& outOfMemory)
 {
-	unsigned int    width, height, channels, rowbytes, size, j;
-	png_bytepp      rows_image;
-	png_bytepp      rows_frame;
-	unsigned char*  p_image;
-	unsigned char*  p_frame;
-	unsigned char*  p_temp;
-
-
-	png_structp png_ptr = png_create_read_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
-	png_infop   info_ptr = png_create_info_struct(png_ptr);
-
-	if (png_ptr && info_ptr)
-	{
-		// don't cache ptrs until image is valid or else causes a double-free later when destroying object in DeleteCacheInternal()
-
-		if (setjmp(png_jmpbuf(png_ptr)))
-		{
-			PngReader::DeleteCache();
-			throw std::runtime_error::runtime_error("Image contains errors.");
-		}
-		// skip png signature since we already checked it
-		png_set_sig_bytes(png_ptr, 8);
-		// custom read function so we can read from memory
-		png_rw_ptr read_data_fn = [](png_structp png_ptr, png_bytep outbuffer, png_size_t sizebytes)
-		{
-			png_voidp io_ptr = png_get_io_ptr(png_ptr);
-			if (io_ptr == NULL)
-				png_error(png_ptr, "png_get_io_ptr returned NULL");
-			else if (cache.buffer_offset + sizebytes > cache.buffer_size)
-				png_error(png_ptr, "Attempted to read out of bounds");
-			else
-			{
-				memcpy(outbuffer, (char*)io_ptr + cache.buffer_offset, sizebytes);
-				cache.buffer_offset += sizebytes;
-			}
-		};
-		png_set_read_fn(png_ptr, (char*)buffer, read_data_fn);
-		png_read_info(png_ptr, info_ptr);
-		png_set_expand(png_ptr);
-		png_set_strip_16(png_ptr);
-		png_set_gray_to_rgb(png_ptr);
-		png_set_add_alpha(png_ptr, 0xff, PNG_FILLER_AFTER);
-		png_set_bgr(png_ptr);
-		(void)png_set_interlace_handling(png_ptr);
-		png_read_update_info(png_ptr, info_ptr);
-		width = png_get_image_width(png_ptr, info_ptr);
-		height = png_get_image_height(png_ptr, info_ptr);
-		if (width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION) {
-			png_destroy_read_struct(&png_ptr, &info_ptr, NULL);
-			return false;
-		}
-		if (abs((double)width * height) > MAX_IMAGE_PIXELS) {
-			png_destroy_read_struct(&png_ptr, &info_ptr, NULL);
-			outOfMemory = true;
-			return false;
-		}
-		channels = png_get_channels(png_ptr, info_ptr);
-		if (channels != 4)
-		{
-			png_destroy_read_struct(&png_ptr, &info_ptr, NULL);
-			return false;
-		}
-		rowbytes = (unsigned int)png_get_rowbytes(png_ptr, info_ptr);
-		size = height * rowbytes;
-		p_image = (unsigned char*)malloc(size);
-		p_frame = (unsigned char*)malloc(size);
-		p_temp = (unsigned char*)malloc(size);
-		rows_image = (png_bytepp)malloc(height * sizeof(png_bytep));
-		rows_frame = (png_bytepp)malloc(height * sizeof(png_bytep));
-		if (p_image && p_frame && p_temp && rows_image && rows_frame)
-		{
-			png_uint_32     frames = 1;
-			png_uint_32     x0 = 0;
-			png_uint_32     y0 = 0;
-			png_uint_32     w0 = width;
-			png_uint_32     h0 = height;
-#ifdef PNG_APNG_SUPPORTED
-			png_uint_32     plays = 0;
-			unsigned short  delay_num = 1;
-			unsigned short  delay_den = 10;
-			unsigned char   dop = 0;
-			unsigned char   bop = 0;
-			unsigned int    first = (png_get_first_frame_is_hidden(png_ptr, info_ptr) != 0) ? 1 : 0;
-			if (png_get_valid(png_ptr, info_ptr, PNG_INFO_acTL))
-				png_get_acTL(png_ptr, info_ptr, &frames, &plays);
-#endif
-			for (j = 0; j < height; j++)
-				rows_image[j] = p_image + j * rowbytes;
-
-			for (j = 0; j < height; j++)
-				rows_frame[j] = p_frame + j * rowbytes;
-
-#ifdef PNG_APNG_SUPPORTED
-			cache.bop = bop;
-			// cache.plays = plays
-			cache.delay_den = delay_den;
-			cache.delay_num = delay_num;
-			cache.dop = dop;
-			cache.first = first;
-#endif
-			cache.channels = channels;
-			cache.h0 = h0;
-			cache.height = height;
-			// cache ptrs here, only if valid
-			cache.info_ptr = info_ptr;
-			cache.png_ptr = png_ptr;
-			cache.p_image = p_image;
-			cache.p_frame = p_frame;
-			cache.p_temp = p_temp;
-			cache.rows_frame = rows_frame;
-			cache.rows_image = rows_image;
-			cache.size = size;
-			cache.w0 = w0;
-			cache.width = width;
-			cache.x0 = x0;
-			cache.y0 = y0;
-			cache.frame_count = frames;
-			return frames > 0;
-		}
-		free(p_image);
-		free(rows_image);
-		free(rows_frame);
-		free(p_frame);
-		free(p_temp);
+	// Keep every allocation in the cache so either recovery point can release it.
+	cache.png_ptr = png_create_read_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
+	if (!cache.png_ptr) {
+		outOfMemory = true;
+		return false;
 	}
-	png_destroy_read_struct(&png_ptr, &info_ptr, NULL);
-	return false;
+	png_structp png = cache.png_ptr;
+	if (setjmp(png_jmpbuf(png))) {
+		DeleteCache();
+		throw std::runtime_error("Image contains errors.");
+	}
+	cache.info_ptr = png_create_info_struct(png);
+	if (!cache.info_ptr) {
+		outOfMemory = true;
+		return false;
+	}
+	png_infop info = cache.info_ptr;
+	png_set_sig_bytes(png, 8);
+	png_set_read_fn(png, cache.buffer, [](png_structp decoder, png_bytep output, png_size_t bytes) {
+		if (bytes > cache.buffer_size - cache.buffer_offset)
+			png_error(decoder, "Attempted to read out of bounds");
+		memcpy(output, (char*)png_get_io_ptr(decoder) + cache.buffer_offset, bytes);
+		cache.buffer_offset += bytes;
+	});
+	png_read_info(png, info);
+	png_set_expand(png);
+	png_set_strip_16(png);
+	png_set_gray_to_rgb(png);
+	png_set_add_alpha(png, 0xff, PNG_FILLER_AFTER);
+	png_set_bgr(png);
+	(void)png_set_interlace_handling(png);
+	png_read_update_info(png, info);
+	cache.width = png_get_image_width(png, info);
+	cache.height = png_get_image_height(png, info);
+	if (cache.width > MAX_IMAGE_DIMENSION || cache.height > MAX_IMAGE_DIMENSION)
+		return false;
+	if ((double)cache.width * cache.height > MAX_IMAGE_PIXELS) {
+		outOfMemory = true;
+		return false;
+	}
+	cache.channels = png_get_channels(png, info);
+	if (cache.channels != 4) return false;
+	const unsigned int rowbytes = (unsigned int)png_get_rowbytes(png, info);
+	cache.size = cache.height * rowbytes;
+	cache.p_image = (unsigned char*)malloc(cache.size);
+	cache.p_frame = (unsigned char*)malloc(cache.size);
+	cache.p_temp = (unsigned char*)malloc(cache.size);
+	cache.rows_image = (png_bytepp)malloc(cache.height * sizeof(png_bytep));
+	cache.rows_frame = (png_bytepp)malloc(cache.height * sizeof(png_bytep));
+	if (!cache.p_image || !cache.p_frame || !cache.p_temp || !cache.rows_image || !cache.rows_frame) {
+		outOfMemory = true;
+		return false;
+	}
+	for (unsigned int j = 0; j < cache.height; ++j) {
+		cache.rows_image[j] = cache.p_image + j * rowbytes;
+		cache.rows_frame[j] = cache.p_frame + j * rowbytes;
+	}
+	cache.w0 = cache.width;
+	cache.h0 = cache.height;
+	cache.frame_count = 1;
+#ifdef PNG_APNG_SUPPORTED
+	cache.delay_num = 1;
+	cache.delay_den = 10;
+	cache.first = png_get_first_frame_is_hidden(png, info) != 0 ? 1 : 0;
+	if (png_get_valid(png, info, PNG_INFO_acTL)) {
+		png_uint_32 plays = 0;
+		png_get_acTL(png, info, &cache.frame_count, &plays);
+	}
+#endif
+	return cache.frame_count > cache.first;
 }
 
 void* PngReader::ReadImage(int& width,
@@ -302,7 +256,7 @@ void* PngReader::ReadImage(int& width,
 {
 	exif_chunk = NULL;
 	if (!cache.buffer) {
-		if (sizebytes < 8)
+		if (!buffer || sizebytes <= 8)
 			return NULL;
 		cache.buffer = malloc(sizebytes-8);
 		if (!cache.buffer)
@@ -311,28 +265,28 @@ void* PngReader::ReadImage(int& width,
 		memcpy(cache.buffer, (char*)buffer+8, sizebytes-8);
 		cache.buffer_size = sizebytes-8;
 	}
-	buffer = cache.buffer;
-	sizebytes = cache.buffer_size;
 	if (!cache.png_ptr || cache.frame_index == 0) {
 		DeleteCacheInternal(false);
-		if (!buffer || !BeginReading(buffer, sizebytes, outOfMemory)) {
+		if (!BeginReading(outOfMemory)) {
+			DeleteCache();
 			return NULL;
 		}
-
 	}
 
 	void* exif = NULL;
 	unsigned int exif_size = 0;
-	bool read_two = cache.frame_index < cache.first;
 	void* pixels = ReadNextFrame(&exif, &exif_size);
-	if (pixels && read_two)
-		pixels = ReadNextFrame(&exif, &exif_size);
+	if (!pixels) {
+		outOfMemory = true;
+		DeleteCache();
+		return NULL;
+	}
 	
 	width = cache.width;
 	height = cache.height;
 	nchannels = cache.channels;
-	has_animation = (cache.frame_count > 1);
-	frame_count = cache.frame_count;
+	frame_count = cache.frame_count - cache.first;
+	has_animation = (frame_count > 1);
 
 	// https://wiki.mozilla.org/APNG_Specification
 	// "If the denominator is 0, it is to be treated as if it were 100"

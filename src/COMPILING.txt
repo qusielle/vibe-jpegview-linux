@@ -40,6 +40,17 @@ installed, run:
   out\tmp\test_jxl_reader.exe
 
 
+Windows PNG decoder regression test
+***********************************
+
+From the repository root on Linux, run `sh src/tests/test_png_reader.sh` with
+libpng development files and AddressSanitizer installed. It checks recovery
+from an interrupted header and interrupted pixel data, then opens a complete
+image using the same reader. With APNG-patched libpng it also checks hidden
+default images, visible frame counts, rewind, and a failed second frame.
+Use PKG_CONFIG_PATH and LD_LIBRARY_PATH to select a local patched libpng build.
+
+
 Legacy Solution files
 *********************
 
