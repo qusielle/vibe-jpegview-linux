@@ -12,7 +12,22 @@ mkdir -p "$MOCK_BIN" "$TEST_HOME"
 MAKE_LOG="$TEMP_DIR/make-arguments"
 cat > "$MOCK_BIN/make" <<'EOF'
 #!/bin/sh
+set -eu
 printf '%s\n' "$@" > "$DOCKER_BUILD_TEST_MAKE_LOG"
+if [ "${DOCKER_BUILD_TEST_WRITE_BINARY:-0}" = 1 ]; then
+	test "$1" = -C
+	cd -- "$2"
+	for argument do
+		case "$argument" in
+			BUILD_DIR=*)
+				dir=${argument#BUILD_DIR=}
+				case "$dir" in *[[:space:]]*) exit 1 ;; esac
+				printf '%s\n' fixture > "$dir/jpegview-linux"
+				exit 0 ;;
+		esac
+	done
+	exit 1
+fi
 EOF
 chmod 755 "$MOCK_BIN/make"
 
@@ -41,14 +56,30 @@ run_binary_and_expect_version "$REPO_DIR" "$automatic_version" ''
 run_binary_and_expect_version "$REPO_DIR" environment-version environment-version
 run_binary_and_expect_version "$REPO_DIR" argument-version environment-version argument-version
 
+# Make runs from linux/, while relative OUTPUT_DIR is supplied by the caller.
+(
+	cd -- "$TEMP_DIR"
+	for output in relative-output 'relative output with spaces'; do
+		OUTPUT_DIR="$output" JPEGVIEW_SOURCE_DIR="$REPO_DIR" \
+		SEVENZIP_SOURCE_ROOT='' RAR_BACKEND_ROOT='' \
+		DOCKER_BUILD_TEST_WRITE_BINARY=1 DOCKER_BUILD_TEST_MAKE_LOG="$MAKE_LOG" \
+		PATH="$MOCK_BIN:$PATH" sh "$REPO_DIR/linux/docker-build.sh" binary 1.2.3 >/dev/null
+		test -f "$output/jpegview-linux"
+	done
+	alias_path=$(sed -n 's/^BUILD_DIR=//p' "$MAKE_LOG")
+	test -n "$alias_path"
+	test ! -L "$alias_path"
+)
+
 SOURCE_SNAPSHOT="$TEMP_DIR/source-snapshot"
 mkdir -p "$SOURCE_SNAPSHOT/linux"
-cp "$REPO_DIR/linux/version.sh" "$SOURCE_SNAPSHOT/linux/version.sh"
+cp "$REPO_DIR/linux/version.sh" "$REPO_DIR/linux/build-package-binary.sh" "$SOURCE_SNAPSHOT/linux/"
 GIT_CEILING_DIRECTORIES="$TEMP_DIR" \
 	run_binary_and_expect_version "$SOURCE_SNAPSHOT" 0.0.0+unknown ''
 
 CONFIG_SNAPSHOT="$TEMP_DIR/config-snapshot"
 mkdir -p "$CONFIG_SNAPSHOT/linux" "$CONFIG_SNAPSHOT/.git"
+cp "$REPO_DIR/linux/build-package-binary.sh" "$CONFIG_SNAPSHOT/linux/"
 cat > "$CONFIG_SNAPSHOT/linux/version.sh" <<'EOF'
 #!/bin/sh
 if [ "${GIT_OPTIONAL_LOCKS:-}" = 0 ]; then
@@ -67,11 +98,11 @@ fi
 if [ "$(id -u)" -eq 0 ] && command -v chown >/dev/null 2>&1; then
 	FOREIGN_SOURCE="$TEMP_DIR/foreign-owner-source"
 	mkdir -p "$FOREIGN_SOURCE/linux"
-	cp "$REPO_DIR/linux/version.sh" "$FOREIGN_SOURCE/linux/version.sh"
+	cp "$REPO_DIR/linux/version.sh" "$REPO_DIR/linux/build-package-binary.sh" "$FOREIGN_SOURCE/linux/"
 	git -C "$FOREIGN_SOURCE" init -q
 	git -C "$FOREIGN_SOURCE" config user.name 'Docker Version Test'
 	git -C "$FOREIGN_SOURCE" config user.email 'docker-version-test@example.invalid'
-	git -C "$FOREIGN_SOURCE" add linux/version.sh
+	git -C "$FOREIGN_SOURCE" add linux/version.sh linux/build-package-binary.sh
 	git -C "$FOREIGN_SOURCE" commit -qm initial
 	git -C "$FOREIGN_SOURCE" tag -a 1.2.3 -m 'Docker version test tag'
 	chown -R 1000:1000 "$FOREIGN_SOURCE/.git"

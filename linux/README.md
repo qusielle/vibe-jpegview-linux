@@ -769,7 +769,8 @@ version lookup; with `--rm`, this does not change your host's Git configuration.
 metadata is available and no version is passed, the build continues to use `0.0.0+unknown`.
 
 The AppImage is named `out/JPEGView-${APP_VERSION}-x86_64.AppImage`; the native executable
-is `out/jpegview-linux`. Docker's `binary` mode also copies both plugins under the sibling
+is `out/jpegview-linux`. A custom `OUTPUT_DIR` for Docker's `binary` mode can contain spaces.
+Relative paths are resolved from the container's working directory. This mode copies both plugins under the sibling
 `lib/jpegview-linux/` directory and their source/license notices into `out/`. CI and release
 automation upload a clearly named `*-with-archive-plugins.tar.gz` containing the executable, both
 plugins, and their notices/source; extract the bundle without separating its paths to keep encrypted

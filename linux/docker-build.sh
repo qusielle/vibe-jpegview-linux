@@ -20,7 +20,7 @@ mkdir -p "$OUTPUT_DIR"
 
 case "$MODE" in
 	binary)
-		make -C "$SOURCE_DIR/linux" BUILD_DIR="$OUTPUT_DIR" VERSION="$VERSION" all
+		sh "$SOURCE_DIR/linux/build-package-binary.sh" "$OUTPUT_DIR" "$VERSION"
 		if [ -n "${SEVENZIP_SOURCE_ROOT:-}" ]; then
 			sevenzip_plugin="$OUTPUT_DIR/lib/jpegview-linux/7z.so"
 			if [ ! -f "$sevenzip_plugin" ]; then
