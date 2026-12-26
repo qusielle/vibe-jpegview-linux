@@ -1469,6 +1469,7 @@ time is bounded to 0.1–3600 seconds and defaults to 3 seconds; both values are
 `settings.conf` as `custom_movie_frames_per_second` and `custom_slideshow_interval_seconds`. Choose
 the corresponding **Custom playback speed** or **Custom waiting time** command in the expanded
 context menu to use them. Existing fixed rates and slideshow choices remain available.
+Slideshow delays that fall between clock ticks round up to the next millisecond.
 Starting Movie after a finite animation has finished restarts it from its first frame.
 The original frame loop count is honored when a format provides one. GIFs without a looping
 extension play once; an explicit zero repeat count loops forever, and a positive repeat count adds

@@ -606,6 +606,7 @@ should normally be added to one of these focused modules and covered by the matc
   window size, or font changes. Hit testing and painting share the prepared subcolumn geometry.
 - `playback_scheduler`: wrap-safe animation, movie, and slideshow timing expressed as Viewer actions.
   Animation and Movie deadlines use optional state so tick zero remains a valid wrapped deadline.
+  The slideshow wake deadline rounds fractional milliseconds up to the first tick eligible to advance.
   It tracks explicit user freeze separately from image readiness and temporary modal suppression.
   GIF centisecond delays are normalized by the decoder to milliseconds, with missing or zero delays
   defaulted to 100 ms and nonzero delays clamped to at least 20 ms. Loop counts describe

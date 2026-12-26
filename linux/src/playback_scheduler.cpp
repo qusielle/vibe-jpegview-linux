@@ -271,7 +271,9 @@ std::optional<std::uint32_t> PlaybackScheduler::NextDeadline() const {
 		return nextTick_;
 	}
 	if (mode_ == PlaybackMode::Slideshow && slideshowSeconds_ > 0.0) {
-		const double delay = std::min(slideshowSeconds_ * 1000.0,
+		// Tick cannot advance until the first whole millisecond at or after
+		// the requested delay. Waking earlier would spin on a past deadline.
+		const double delay = std::min(std::ceil(slideshowSeconds_ * 1000.0),
 			static_cast<double>(std::numeric_limits<std::uint32_t>::max()));
 		return lastInteractionTick_ + static_cast<std::uint32_t>(delay);
 	}

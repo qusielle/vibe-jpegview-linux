@@ -5055,6 +5055,11 @@ void TestPlaybackSchedulerTimingAndModes() {
 		"stopping playback did not clear active mode state");
 
 	jpegview_linux::PlaybackScheduler pendingSlideshow;
+	pendingSlideshow.StartSlideshow(0.1005, UINT32_MAX - 100);
+	Expect(pendingSlideshow.NextDeadline() == 0 &&
+		pendingSlideshow.Tick(UINT32_MAX).type == PlaybackActionType::None &&
+		pendingSlideshow.Tick(0).type == PlaybackActionType::NextImage,
+		"fractional slideshow deadline woke before the first actionable tick across wrap");
 	pendingSlideshow.StartSlideshow(1.0, 0);
 	Expect(pendingSlideshow.NextDeadline() == 1000,
 		"slideshow did not expose its idle event-loop deadline");
