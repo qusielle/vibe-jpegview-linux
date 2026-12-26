@@ -1143,6 +1143,8 @@ export XDG_STATE_HOME VIEWER_TEST_CONFIG_HOME
 rotation_image="$temporary/free-rotation-checker.ppm"
 write_gradient_ppm "$rotation_image" 1024 768
 launch_viewer "$rotation_image"
+# Window creation can precede the selected image's asynchronous display commit.
+assert_title_prefix "free-rotation-checker.ppm (1024x768," "free-rotation fixture did not finish loading"
 rotation_title_before=$(DISPLAY=":$display_number" window_title_without_position)
 if [ "$visual_assertions" -eq 1 ]; then
 	DISPLAY=":$display_number" import -window "$window_id" "$temporary/free-rotation-original.png"
@@ -1393,6 +1395,7 @@ stop_viewer
 perspective_image="$temporary/perspective-gradient.ppm"
 write_gradient_ppm "$perspective_image" 64 48
 launch_viewer "$perspective_image"
+assert_title_prefix "perspective-gradient.ppm (64x48," "perspective fixture did not finish loading"
 if ! resize_viewer_window 640 240; then
 	cat "$temporary/viewer.log" >&2
 	echo "UI smoke test: viewer did not resize to the compact perspective-editor test size" >&2
@@ -1617,6 +1620,17 @@ if [ "$visual_assertions" -eq 1 ]; then
 	for _ in $(seq 1 100); do
 		DISPLAY=":$display_number" import -window "$window_id" \
 			"$temporary/perspective-first-preview-poll.png"
+		# Key repeat may already have produced a different preview. Wait for
+		# the clicked knob and the orange pending message to clear together.
+		knob=$(convert "$temporary/perspective-first-preview-poll.png" \
+			-format "%[hex:p{$perspective_slider_left_x,$perspective_slider_y}]" info:)
+		pending=$(convert "$temporary/perspective-first-preview-poll.png" -crop \
+			"180x60+$((perspective_dialog_border_x + 18))+$((perspective_dialog_border_y + 276))" \
+			+repage -format %c histogram:info:- | grep -c '#EBB987' || true)
+		if [ "${knob#82CDF0}" = "$knob" ] || [ "$pending" != 0 ]; then
+			sleep 0.05
+			continue
+		fi
 		convert "$temporary/perspective-first-preview-poll.png" -crop \
 			"80x180+$perspective_image_region_x+$perspective_image_region_y" +repage \
 			"$temporary/perspective-first-preview-region.png"
