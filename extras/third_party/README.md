@@ -123,6 +123,9 @@ License: [PNG Reference Library License version 2](http://www.libpng.org/pub/png
 License: (same as libpng)
 
 This is the patch to the official libpng library which adds animated PNG support.
+In libpng 1.6.40 the two eXIf functions already occupy export numbers 248 and 249.
+Keep the APNG exports at 250–269 in both copies of `png.h` (the patch and the
+bundled header) to match `scripts/symbols.def` and libpng's build-time checks.
 
 ### zlib
 
