@@ -872,7 +872,8 @@ reader and CB7 uses the 7z reader. Neither adds comic-specific page bookmarks or
 reading-position memory.
 Unencrypted RAR input stays on libarchive. When the optional private reader is present, encrypted
 RAR4/RAR5 data and header encryption use the Rust `rars` backend. Data-encrypted member names remain
-visible; header-encrypted names stay hidden until unlock. Wrong and correct passwords share the
+visible; header-encrypted names stay hidden until unlock. Completed catalog reads and extractions
+wake their cancellation monitor immediately, avoiding a wait for its next poll. Wrong and correct passwords share the
 existing in-memory archive password dialog/cache, and locked previews do not prompt. ZIP encryption
 uses libzip's per-entry encrypted read API. Encrypted 7z uses the private Format7zF plugin in release
 Docker packages. Local builds without `RAR_BACKEND_ROOT` report encrypted RAR as unavailable while

@@ -197,6 +197,8 @@ should normally be added to one of these focused modules and covered by the matc
   Apache-2.0 `bitplane/rars` at exact revision `afc60e4c669ba1fe6a18748b16b08164e69c5e44`.
   Cancellation, member-count/header limits, password copying/zeroization, and streaming output
   bounds are enforced across the ABI. Passwords are never passed through argv or a subprocess.
+  The RAR cancellation monitor parks between polls. Completion unparks and joins it before the
+  borrowed callback context expires, including when completion races the start of the wait.
 - `image`: validated mutable BGRA storage, half-open crop extraction, rotate/mirror transforms,
   high-quality downsampling, Catmull–Rom bicubic enlargement, and the automatic/manual picture-level
   processing pipeline.

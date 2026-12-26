@@ -76,6 +76,14 @@ struct CancellationScope {
 
 impl CancellationScope {
     fn new(callback: Option<ContinueCallback>, context: *mut c_void) -> Self {
+        Self::with_interval(callback, context, Duration::from_millis(5))
+    }
+
+    fn with_interval(
+        callback: Option<ContinueCallback>,
+        context: *mut c_void,
+        interval: Duration,
+    ) -> Self {
         let token = ReadCancellation::new();
         let finished = Arc::new(AtomicBool::new(false));
         let monitor = callback.map(|callback| {
@@ -89,7 +97,7 @@ impl CancellationScope {
                         token.cancel();
                         return;
                     }
-                    thread::sleep(Duration::from_millis(5));
+                    thread::park_timeout(interval);
                 }
             })
         });
@@ -105,6 +113,9 @@ impl Drop for CancellationScope {
     fn drop(&mut self) {
         self.finished.store(true, Ordering::Release);
         if let Some(monitor) = self.monitor.take() {
+            // Keep the callback context alive through the join, but wake a
+            // parked monitor immediately. An early unpark leaves a token.
+            monitor.thread().unpark();
             let _ = monitor.join();
         }
     }
@@ -619,4 +630,33 @@ pub unsafe extern "C" fn jv_rar_free(handle: *mut c_void) {
             drop(Box::from_raw(handle.cast::<ArchiveHandle>()));
         }
     }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::{sync_channel, SyncSender};
+    use std::time::Instant;
+
+    #[test]
+    fn completion_wakes_the_cancellation_monitor() {
+        unsafe extern "C" fn poll(context: *mut c_void) -> i32 {
+            let sender = unsafe { &*context.cast::<SyncSender<()>>() };
+            let _ = sender.try_send(());
+            1
+        }
+
+        // A long test interval distinguishes a wake from waiting for the
+        // next poll. The sender outlives the scope and its callback thread.
+        let (mut sender, started) = sync_channel::<()>(1);
+        let scope = CancellationScope::with_interval(
+            Some(poll),
+            ptr::addr_of_mut!(sender).cast(),
+            Duration::from_secs(10),
+        );
+        started.recv_timeout(Duration::from_secs(2)).unwrap();
+        let start = Instant::now();
+        drop(scope);
+        assert!(start.elapsed() < Duration::from_secs(2));
+    }
 }
