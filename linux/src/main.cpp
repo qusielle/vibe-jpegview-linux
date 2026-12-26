@@ -2087,7 +2087,7 @@ private:
 					dimensions.width <= 0 || dimensions.height <= 0) continue;
 				sourceDimensionCache_[dimensions.source] = {
 					dimensions.width, dimensions.height};
-				if (doublePageModeEnabled_ &&
+				if (!activeDoublePageRender_ && IsPotentialDoublePageAnchor(fileList_.CurrentIndex()) &&
 					dimensions.index == fileList_.CurrentIndex() + 1) {
 					frameInvalidator_.Mark(
 						jpegview_linux::FrameInvalidationReason::ImageResource);
@@ -3367,7 +3367,8 @@ private:
 
 	void TickActiveSpreadDimensions() {
 		const std::shared_ptr<DisplayPrefetchBatch> batch = displayPrefetchBatch_;
-		if (!batch || batch->owner != jpegview_linux::DisplayPrefetchBatchOwner::ActiveSpread) {
+		if (!batch || !IsPotentialDoublePageAnchor(batch->context.currentIndex) ||
+			batch->context.currentIndex != fileList_.CurrentIndex()) {
 			return;
 		}
 		bool dimensionsChanged = false;
@@ -3376,7 +3377,7 @@ private:
 			dimensionsChanged = batch->pageDimensionsChanged;
 			batch->pageDimensionsChanged = false;
 		}
-		if (dimensionsChanged) {
+		if (dimensionsChanged && !activeDoublePageRender_) {
 			frameInvalidator_.Mark(jpegview_linux::FrameInvalidationReason::ImageResource);
 		}
 	}
@@ -3658,11 +3659,19 @@ private:
 				const jpegview_linux::DecodedImageCache::ImagePtr& decoded) {
 				auto batch = weakBatch.lock();
 				if (!batch) return;
+				const auto index = batch->indexByFilename.find(filename.string());
+				const bool spreadPartner = batch->context.doublePageMode.enabled &&
+					index != batch->indexByFilename.end() &&
+					index->second == batch->context.currentIndex + 1 &&
+					batch->context.currentPageDimensions &&
+					jpegview_linux::CanAnchorDoublePageSpread(batch->context.currentIndex,
+						batch->context.pageCount, *batch->context.currentPageDimensions, true);
 				if (!decoded || decoded->frames.empty()) {
 					jpegview_linux::SourceKey sourceKey;
 					{
 						std::lock_guard<std::mutex> lock(batch->mutex);
 						batch->failedDecodeFilenames.insert(filename.string());
+						batch->pageDimensionsChanged |= spreadPartner;
 						const auto source = batch->sourceByFilename.find(filename.string());
 						if (source != batch->sourceByFilename.end()) {
 							sourceKey = source->second.Key();
@@ -3677,6 +3686,7 @@ private:
 				{
 					std::lock_guard<std::mutex> lock(batch->mutex);
 					batch->decodedPageDimensions[filename.string()] = {frame.width, frame.height};
+					batch->pageDimensionsChanged |= spreadPartner;
 					const auto source = batch->sourceByFilename.find(filename.string());
 					if (source != batch->sourceByFilename.end()) {
 						const auto retained =
@@ -3716,20 +3726,15 @@ private:
 				request.workClass = priority->second <= 2 ?
 					jpegview_linux::PerfWorkClass::NearestNavigationNeighbor :
 					jpegview_linux::PerfWorkClass::DistantSpeculation;
-				if (batch->context.currentPageDimensions.has_value()) {
-					const auto index = batch->indexByFilename.find(filename.string());
-					if (index != batch->indexByFilename.end() &&
-						index->second == batch->context.currentIndex + 1 &&
-						batch->context.doublePageMode.enabled &&
-						jpegview_linux::BuildDoublePageSpread(batch->context.currentIndex,
-							batch->context.pageCount, *batch->context.currentPageDimensions,
-							jpegview_linux::PageDimensions{frame.width, frame.height},
-							batch->context.doublePageMode).has_value()) {
-						if (batch->continuation) {
-							batch->continuation->ResolveNearestSource(source->second.Key());
-						}
-						return;
+				if (spreadPartner && jpegview_linux::BuildDoublePageSpread(
+					batch->context.currentIndex, batch->context.pageCount,
+					*batch->context.currentPageDimensions,
+					jpegview_linux::PageDimensions{frame.width, frame.height},
+					batch->context.doublePageMode).has_value()) {
+					if (batch->continuation) {
+						batch->continuation->ResolveNearestSource(source->second.Key());
 					}
+					return;
 				}
 				if (!request.Valid()) {
 					if (batch->continuation) {
@@ -5131,6 +5136,28 @@ private:
 		return TextureCacheOutcome::Cached;
 	}
 
+	bool CanSupplyMissingSpreadPartner(const jpegview_linux::PreparedDisplayImage& image) {
+		if (!image.sourceIsStatic || activeDoublePageRender_ || fileList_.Empty()) return false;
+		const auto index = fileList_.CurrentIndex();
+		if (!IsPotentialDoublePageAnchor(index) || fileList_.Files()[index + 1] != image.filename)
+			return false;
+		const auto& metadata = image.source.Metadata();
+		const auto* partner = fileList_.DescriptorAt(index + 1);
+		const auto anchor = currentSpreadRotationValid_ && currentSourcePageDimensions_ ?
+			*currentSourcePageDimensions_ :
+			jpegview_linux::PageDimensions{CurrentImage().width, CurrentImage().height};
+		return metadata.hasDimensions && partner && partner->Key() == image.cacheKey.source &&
+			jpegview_linux::IsDoublePagePair(index, fileList_.Size(), anchor,
+				{metadata.width, metadata.height}, true);
+	}
+
+	void NotifyDisplayUpload(const std::string& key, bool selectedOrSpread) {
+		jpegview_linux::NotifyDisplayTextureCompletion(frameInvalidator_,
+			jpegview_linux::UiCompletionWakeup(), key,
+			currentDisplayRequest_ ? std::string_view(currentDisplayRequest_->key) :
+				std::string_view{}, magnifyingGlassRequestKey_, selectedOrSpread);
+	}
+
 	void TickDisplayTexturePreload() {
 		RefreshCacheProtectionSnapshotsForBatch();
 		for (const jpegview_linux::DisplayImageFailureInfo& failure :
@@ -5160,6 +5187,15 @@ private:
 					frameInvalidator_.Mark(
 						jpegview_linux::FrameInvalidationReason::Overlay);
 				}
+			}
+			if (presentationController_.Phase() ==
+					jpegview_linux::DoublePagePresentationPhase::PreparingSpread &&
+				(failure.key == presentationController_.AnchorTextureKey() ||
+					failure.key == presentationController_.PartnerTextureKey()) &&
+				!displayImageCache_.HasPendingOrCached(failure.key)) {
+				// Let the spread update resolve an unavailable page even when no
+				// other texture finishes or user event requests a frame.
+				frameInvalidator_.Mark(jpegview_linux::FrameInvalidationReason::ImageResource);
 			}
 			if (currentSelectedLoadPending_ &&
 				failure.key != pendingSelectedDisplayKey_) continue;
@@ -5285,8 +5321,9 @@ private:
 					displayPrefetchBatch_->continuation->ResolveNearestRequest(
 						prepared->key, true);
 				}
-				presentationController_.MarkTextureReady(prepared->key);
-				frameInvalidator_.Mark(jpegview_linux::FrameInvalidationReason::ImageResource);
+				const bool spread = presentationController_.MarkTextureReady(prepared->key);
+				NotifyDisplayUpload(prepared->key, pending.selectionGeneration != 0 ||
+					spread || CanSupplyMissingSpreadPartner(*prepared));
 				if (pending.selectionGeneration != 0) {
 					MarkSelectedDisplayFrameReady(pending.selectionGeneration,
 						prepared->source.Key(), prepared->key);
@@ -5306,12 +5343,13 @@ private:
 				HandleCurrentDisplayFailure(pending.selectionGeneration,
 					prepared->source.Key(), prepared->key,
 					"display texture upload failed");
-				if (presentationController_.MarkTextureFailed(prepared->key)) {
+				const bool spread = presentationController_.MarkTextureFailed(prepared->key);
+				if (spread) {
 					CancelPendingDoublePageRequests();
 					doublePagePartnerRequest_.reset();
 					deferredCurrentDisplayPreparation_ = true;
 				}
-				frameInvalidator_.Mark(jpegview_linux::FrameInvalidationReason::ImageResource);
+				NotifyDisplayUpload(prepared->key, pending.selectionGeneration != 0 || spread);
 			}
 		}
 		for (std::size_t index = 0; index < candidates.size(); ++index) {

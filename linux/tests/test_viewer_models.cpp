@@ -5429,6 +5429,37 @@ void TestPlaybackSchedulerHeldFrameFailureKeepsPresentedFrame() {
 	}
 }
 
+void TestDisplayTextureCompletionPreservesIdleFrame() {
+	jpegview_linux::FrameInvalidator invalidator;
+	jpegview_linux::CoalescedCompletionWakeup wakeup;
+	int maintenanceEvents = 0;
+	wakeup.SetPostFunction([&] { ++maintenanceEvents; return true; });
+	jpegview_linux::DoublePagePresentationModel spread;
+	const auto publish = [&](const char* key, bool selectedAnimation = false) {
+		const bool spreadPage = spread.MarkTextureReady(key);
+		jpegview_linux::NotifyDisplayTextureCompletion(invalidator, wakeup, key,
+			"cover", "magnifier", selectedAnimation || spreadPage);
+	};
+	publish("first-neighbor");
+	publish("second-neighbor");
+	Expect(!invalidator.NeedsRender() && wakeup.Pending() && maintenanceEvents == 1,
+		"background textures redrew the idle cover or lost their maintenance wakeup");
+	wakeup.Consume();
+	for (const char* key : {"cover", "magnifier", "animation"}) {
+		publish(key, std::string_view(key) == "animation");
+		Expect(invalidator.Consume() ==
+			jpegview_linux::FrameInvalidationBit(jpegview_linux::FrameInvalidationReason::ImageResource),
+			"a visible texture failed to invalidate the frame");
+	}
+	spread.BeginSpread(1, 2, "first-neighbor", "second-neighbor");
+	for (const char* key : {"first-neighbor", "second-neighbor"}) {
+		publish(key);
+		Expect(invalidator.Consume() != 0, "a promoted spread page failed to invalidate the frame");
+	}
+	Expect(spread.SpreadReady(1) && maintenanceEvents == 1,
+		"publishing both promoted textures failed to complete the spread");
+}
+
 void TestEventLoopInvalidationDeadlinesWakeupsAndMotion() {
 	using jpegview_linux::FrameInvalidationReason;
 	using jpegview_linux::FrameInvalidator;
@@ -5923,6 +5954,7 @@ const TestCase kTests[] = {
 	{"playback-scheduler-timing-and-modes", &TestPlaybackSchedulerTimingAndModes},
 	{"playback-scheduler-animation-frame-controls", &TestPlaybackSchedulerAnimationFrameControls},
 	{"playback-scheduler-held-frame-failure", &TestPlaybackSchedulerHeldFrameFailureKeepsPresentedFrame},
+	{"display-texture-completion-preserves-idle-frame", &TestDisplayTextureCompletionPreservesIdleFrame},
 	{"event-loop-invalidation-deadlines-wakeups-and-motion", &TestEventLoopInvalidationDeadlinesWakeupsAndMotion},
 	{"drop-batch-ownership", &TestDropBatchOwnership},
 	{"modal-event-router-precedence", &TestModalEventRouterPrecedence},

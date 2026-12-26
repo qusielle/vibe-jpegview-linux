@@ -6,6 +6,16 @@
 
 namespace jpegview_linux {
 
+void NotifyDisplayTextureCompletion(FrameInvalidator& invalidator,
+	CoalescedCompletionWakeup& wakeup, std::string_view key,
+	std::string_view currentKey, std::string_view magnifierKey, bool selectedOrSpread) {
+	if (selectedOrSpread || (!key.empty() && (key == currentKey || key == magnifierKey))) {
+		invalidator.Mark(FrameInvalidationReason::ImageResource);
+	} else {
+		wakeup.Notify();
+	}
+}
+
 void CoalescedCompletionWakeup::SetPostFunction(PostFunction post) {
 	const bool configured = static_cast<bool>(post);
 	{

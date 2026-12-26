@@ -6,6 +6,7 @@
 #include <functional>
 #include <mutex>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 namespace jpegview_linux {
@@ -65,6 +66,12 @@ private:
 };
 
 CoalescedCompletionWakeup& UiCompletionWakeup();
+
+// A selected animation or spread may own a texture independently of the
+// single-page display request. Other cache fills need only a maintenance pass.
+void NotifyDisplayTextureCompletion(FrameInvalidator& invalidator,
+	CoalescedCompletionWakeup& wakeup, std::string_view key,
+	std::string_view currentKey, std::string_view magnifierKey, bool selectedOrSpread);
 
 // Returns a bounded wait for SDL_WaitEventTimeout. Deadlines use SDL's
 // wrapping 32-bit tick clock and are compared with signed modular arithmetic.

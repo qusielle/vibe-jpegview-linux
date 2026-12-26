@@ -869,8 +869,10 @@ should normally be added to one of these focused modules and covered by the matc
   a complete viewer-owned drop reach the scan worker, in the order delivered by SDL.
 - `event_loop_model`: renderer-thread frame invalidation reasons, wrapping SDL tick-deadline
   selection, adjacent pointer-motion accumulation, and a process-wide coalesced completion wake.
-  Workers publish their owned payloads to their normal generation-checked queues before notifying;
-  the SDL user event carries no payload. `SDL_WaitEventTimeout` sleeps until input or the next
+  Workers publish their owned payloads to their normal generation-checked queues before notifying.
+  The SDL user event carries no payload. An unrelated neighbor upload wakes renderer maintenance
+  without invalidating the frame. The selected image, magnifier and spread dependencies invalidate
+  presentation by identity. `SDL_WaitEventTimeout` sleeps until input or the next
   playback, transition, overlay, held-navigation, retry, or interaction-idle deadline, with a 100 ms
   fallback that drains queues if SDL rejects a wake. An eligible in-progress display-texture upload
   adds an 8 ms continuation deadline between bounded bands; uploads waiting on cache admission do
