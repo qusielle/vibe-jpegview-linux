@@ -1267,6 +1267,16 @@ if [ "$visual_assertions" -eq 1 ]; then
 	fi
 fi
 
+# Key repeat may already have produced a different preview. Both transform
+# dialogs paint a blue knob and an orange message while an update is pending.
+transform_preview_ready() {
+	preview_knob=$(convert "$1" -format "%[hex:p{$2,$3}]" info:)
+	if [ "${preview_knob#82CDF0}" = "$preview_knob" ]; then return 1; fi
+	preview_pending=$(convert "$1" -crop "180x60+$4+$5" +repage \
+		-format %c histogram:info:- | grep -c '#EBB987' || true)
+	[ "$preview_pending" = 0 ]
+}
+
 # A completed preview must remain visible while a later slider drag is in
 # progress. The preview worker must not publish any intermediate drag angle.
 if [ "$visual_assertions" -eq 1 ]; then
@@ -1283,6 +1293,12 @@ if [ "$visual_assertions" -eq 1 ]; then
 	for _ in $(seq 1 100); do
 		DISPLAY=":$display_number" import -window "$window_id" \
 			"$temporary/free-rotation-preview-poll.png"
+		if ! transform_preview_ready "$temporary/free-rotation-preview-poll.png" \
+			"$rotation_preview_angle_x" "$rotation_slider_y" \
+			"$((rotation_dialog_border_x + 18))" "$((rotation_dialog_border_y + 200))"; then
+			sleep 0.05
+			continue
+		fi
 		convert "$temporary/free-rotation-preview-poll.png" -crop \
 			"40x100+$rotation_image_region_x+$rotation_image_region_y" +repage \
 			"$temporary/free-rotation-preview-current.png"
@@ -1632,14 +1648,9 @@ if [ "$visual_assertions" -eq 1 ]; then
 	for _ in $(seq 1 100); do
 		DISPLAY=":$display_number" import -window "$window_id" \
 			"$temporary/perspective-first-preview-poll.png"
-		# Key repeat may already have produced a different preview. Wait for
-		# the clicked knob and the orange pending message to clear together.
-		knob=$(convert "$temporary/perspective-first-preview-poll.png" \
-			-format "%[hex:p{$perspective_slider_left_x,$perspective_slider_y}]" info:)
-		pending=$(convert "$temporary/perspective-first-preview-poll.png" -crop \
-			"180x60+$((perspective_dialog_border_x + 18))+$((perspective_dialog_border_y + 276))" \
-			+repage -format %c histogram:info:- | grep -c '#EBB987' || true)
-		if [ "${knob#82CDF0}" = "$knob" ] || [ "$pending" != 0 ]; then
+		if ! transform_preview_ready "$temporary/perspective-first-preview-poll.png" \
+			"$perspective_slider_left_x" "$perspective_slider_y" \
+			"$((perspective_dialog_border_x + 18))" "$((perspective_dialog_border_y + 276))"; then
 			sleep 0.05
 			continue
 		fi
