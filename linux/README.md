@@ -10,8 +10,8 @@ split from the Windows frontend. Later fixes, tests, and refactorings are groupe
 they support.
 
 1. **Native Linux viewer, AppImage, and Ubuntu 24/26 Debian packages.** A native SDL2 frontend now opens individual
-   images, multiple command-line inputs, and directories without modifying the original Windows
-   application. It includes a resizable/maximizable/fullscreen window, drag-and-drop, a desktop
+   images, multiple command-line inputs, and directories. It includes a resizable/maximizable/fullscreen
+   window, drag-and-drop, a desktop
    entry, the upstream JPEGView application icon, Ubuntu 20.04, 22.04, 24.04, and 26.04 build containers,
    AppImage packaging with bundled SDL and codec runtimes, and Ubuntu 24.04/26.04 `.deb` packages
    whose build and runtime dependencies come from the corresponding standard Ubuntu repositories.
