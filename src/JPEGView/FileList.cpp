@@ -106,7 +106,7 @@ bool CFileDesc::SortAscending(const CFileDesc& other) const {
 }
 
 bool CFileDesc::operator < (const CFileDesc& other) const {
-	return SortAscending(other) ^ (!sm_bSortAscending);
+	return sm_bSortAscending ? SortAscending(other) : other.SortAscending(*this);
 }
 
 

@@ -51,6 +51,16 @@ default images, visible frame counts, rewind, and a failed second frame.
 Use PKG_CONFIG_PATH and LD_LIBRARY_PATH to select a local patched libpng build.
 
 
+Windows file sorting regression test
+************************************
+
+From the repository root on Linux, run `sh src/tests/test_file_order.sh`.
+It compiles the Windows file comparison methods with host shims and checks
+equal and unequal keys in both sort directions for each sorting mode.
+The filename check uses plain ASCII names. Windows collation and the Explorer
+registry settings require a native Windows build.
+
+
 Legacy Solution files
 *********************
 
