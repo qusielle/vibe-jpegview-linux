@@ -30,6 +30,7 @@ public:
 	bool UsesBitmapFont(const std::string& text) const;
 	BitmapGlyphInkBounds GlyphInkBounds(unsigned char character) const;
 	int TextWidth(const std::string& text, int scale) const;
+	std::string ClipText(const std::string& text, int maximumWidth, int scale) const;
 	int LineHeight(int scale) const;
 	void Draw(const std::string& text, int x, int y, int scale,
 		Uint8 red = 235, Uint8 green = 235, Uint8 blue = 235, Uint8 alpha = 255);

@@ -227,48 +227,12 @@ int FilenameOverlayHeight() {
 	return std::max(20, TextLineHeight() + 6);
 }
 
-std::size_t NextUtf8Boundary(const std::string& value, std::size_t position) {
-	if (position >= value.size()) return value.size();
-	++position;
-	while (position < value.size() &&
-		(static_cast<unsigned char>(value[position]) & 0xc0u) == 0x80u) ++position;
-	return position;
-}
-
-std::size_t PreviousUtf8Boundary(const std::string& value, std::size_t position) {
-	if (position == 0) return 0;
-	--position;
-	while (position > 0 && (static_cast<unsigned char>(value[position]) & 0xc0u) == 0x80u) --position;
-	return position;
-}
-
 std::string ClipText(const std::string& value, int maximumWidth, int scale = kUiTextScale) {
-	if (maximumWidth <= 0) return {};
-	if (TextWidth(value, scale) <= maximumWidth) return value;
-	const std::string ellipsis = "...";
-	if (TextWidth(ellipsis, scale) > maximumWidth) return {};
-	std::size_t end = 0;
-	for (std::size_t next = NextUtf8Boundary(value, end); next > end;
-		next = NextUtf8Boundary(value, end)) {
-		if (TextWidth(value.substr(0, next) + ellipsis, scale) > maximumWidth) break;
-		end = next;
-		if (end == value.size()) break;
-	}
-	return value.substr(0, end) + ellipsis;
+	return UiFont().ClipText(value, maximumWidth, scale);
 }
 
 std::string ClipInputText(const std::string& value, int maximumWidth, int scale = kUiTextScale) {
-	if (maximumWidth <= 0) return {};
-	if (TextWidth(value, scale) <= maximumWidth) return value;
-	const std::string ellipsis = "...";
-	if (TextWidth(ellipsis, scale) > maximumWidth) return {};
-	std::size_t start = value.size();
-	while (start > 0) {
-		const std::size_t previous = PreviousUtf8Boundary(value, start);
-		if (TextWidth(ellipsis + value.substr(previous), scale) > maximumWidth) break;
-		start = previous;
-	}
-	return ellipsis + value.substr(start);
+	return UiFont().ClipText(value, maximumWidth, scale, jpegview_linux::EllipsisPosition::Start);
 }
 
 std::string Lower(std::string value) {

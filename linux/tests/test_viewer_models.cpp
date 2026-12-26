@@ -4872,6 +4872,25 @@ void TestSystemFontResolutionAndUnicodeRendering() {
 		"bitmap mode did not use the selected native strike for drawing and measurement");
 }
 
+void TestUiTextClipping() {
+	using jpegview_linux::EllipsisPosition;
+	jpegview_linux::SystemFont font("DejaVu Sans 12");
+	const std::string text = "01-sunset.jpg";
+	const int width = font.TextWidth("01-...");
+	Expect(font.ClipText(text, width) == "01-..." &&
+		font.ClipText(text, width, 1, EllipsisPosition::Start) == "...jpg",
+		"labels and editable text kept the wrong end");
+	Expect(font.ClipText(text, font.TextWidth(text)) == text &&
+		font.ClipText(text, width, 2) == "..." &&
+		font.ClipText(text, width - 1, 2).empty() && font.ClipText(text, 0).empty(),
+		"exact-fit, scaled, or narrow text clipping changed");
+	font.Configure(true, 16);
+	const std::string unicode = u8"Été-Пример-Été";
+	Expect(font.ClipText(unicode, font.TextWidth(u8"Été...")) == u8"Été..." &&
+		font.ClipText(unicode, font.TextWidth(u8"...Été"), 1, EllipsisPosition::Start) == u8"...Été",
+		"clipping system text split a UTF-8 character");
+}
+
 void TestPlaybackSchedulerTimingAndModes() {
 	using jpegview_linux::PlaybackActionType;
 	using jpegview_linux::PlaybackMode;
@@ -5824,6 +5843,7 @@ const TestCase kTests[] = {
 	{"image-spectrum-worker-generation-deduplication-and-shutdown", &TestImageSpectrumWorkerGenerationDeduplicationAndShutdown},
 	{"image-info-formatting", &TestImageInfoFormatting},
 	{"system-font-resolution-and-unicode-rendering", &TestSystemFontResolutionAndUnicodeRendering},
+	{"ui-text-clipping", &TestUiTextClipping},
 	{"playback-scheduler-timing-and-modes", &TestPlaybackSchedulerTimingAndModes},
 	{"playback-scheduler-animation-frame-controls", &TestPlaybackSchedulerAnimationFrameControls},
 	{"playback-scheduler-held-frame-failure", &TestPlaybackSchedulerHeldFrameFailureKeepsPresentedFrame},

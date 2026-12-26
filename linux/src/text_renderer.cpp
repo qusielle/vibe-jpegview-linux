@@ -61,6 +61,10 @@ int TextRenderer::TextWidth(const std::string& text, int scale) const {
 	return font_ == nullptr ? 0 : font_->TextWidth(text, scale);
 }
 
+std::string TextRenderer::ClipText(const std::string& text, int maximumWidth, int scale) const {
+	return font_ == nullptr ? std::string{} : font_->ClipText(text, maximumWidth, scale);
+}
+
 int TextRenderer::LineHeight(int scale) const {
 	return font_ == nullptr ? 0 : font_->LineHeight(scale);
 }

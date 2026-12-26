@@ -12,14 +12,6 @@ namespace {
 constexpr int kTextScale = 1;
 constexpr int kDefaultRowHeight = 26;
 
-std::size_t NextUtf8Boundary(const std::string& value, std::size_t position) {
-	if (position >= value.size()) return value.size();
-	++position;
-	while (position < value.size() &&
-		(static_cast<unsigned char>(value[position]) & 0xc0u) == 0x80u) ++position;
-	return position;
-}
-
 } // namespace
 
 void FileDialogRendererAdapter::Fill(const SDL_Rect& rect,
@@ -31,18 +23,7 @@ void FileDialogRendererAdapter::Fill(const SDL_Rect& rect,
 
 std::string FileDialogRendererAdapter::ClipText(const std::string& value,
 	int maximumWidth) const {
-	if (maximumWidth <= 0) return {};
-	if (textRenderer_.TextWidth(value, kTextScale) <= maximumWidth) return value;
-	const std::string ellipsis = "...";
-	if (textRenderer_.TextWidth(ellipsis, kTextScale) > maximumWidth) return {};
-	std::size_t end = 0;
-	for (std::size_t next = NextUtf8Boundary(value, end); next > end;
-		next = NextUtf8Boundary(value, end)) {
-		if (textRenderer_.TextWidth(value.substr(0, next) + ellipsis, kTextScale) > maximumWidth) break;
-		end = next;
-		if (end == value.size()) break;
-	}
-	return value.substr(0, end) + ellipsis;
+	return textRenderer_.ClipText(value, maximumWidth, kTextScale);
 }
 
 void FileDialogRendererAdapter::DrawTransparencyBackground(const SDL_Rect& imageRect,

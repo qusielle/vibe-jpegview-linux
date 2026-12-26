@@ -25,6 +25,8 @@ struct RasterizedText {
 	std::vector<std::uint32_t> argb;
 };
 
+enum class EllipsisPosition { Start, End };
+
 class SystemFont {
 public:
 	explicit SystemFont(std::string description = {});
@@ -40,6 +42,8 @@ public:
 	BitmapGlyphInkBounds GlyphInkBounds(unsigned char character) const;
 	std::uint64_t ConfigurationRevision() const;
 	int TextWidth(std::string_view text, int scale = 1) const;
+	std::string ClipText(const std::string& text, int maximumWidth, int scale = 1,
+		EllipsisPosition ellipsis = EllipsisPosition::End) const;
 	int LineHeight(int scale = 1) const;
 	RasterizedText Rasterize(std::string_view text, int scale = 1) const;
 	const std::string& Description() const;

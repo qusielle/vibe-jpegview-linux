@@ -923,6 +923,8 @@ sizing uses the 96-DPI baseline. System mode sends ASCII and Unicode through Pan
 font discovered from XFCE, GTK, xsettingsd, or KDE configuration. Set `JPEGVIEW_FONT` to a Pango font
 description such as `Sans` to override desktop discovery; the selected automatic or fixed UI pixel
 size controls both system-font text and bitmap-mode Unicode fallback.
+When space is tight, a label keeps its beginning and an input field keeps its end. Three dots
+mark the omitted text when they fit.
 
 Run `jpegview-linux --font-license` to print the embedded font's copyright notices and SIL Open
 Font License 1.1. This also works with the standalone binary and AppImage.

@@ -431,6 +431,30 @@ int SystemFont::TextWidth(std::string_view text, int scale) const {
 	return width;
 }
 
+std::string SystemFont::ClipText(const std::string& text, int maximumWidth, int scale,
+	EllipsisPosition ellipsis) const {
+	if (maximumWidth <= 0) return {};
+	if (TextWidth(text, scale) <= maximumWidth) return text;
+	const std::string dots = "...";
+	if (TextWidth(dots, scale) > maximumWidth) return {};
+	// Inputs keep the end nearest the caret. Labels keep their beginning.
+	const bool keepEnd = ellipsis == EllipsisPosition::Start;
+	std::size_t boundary = keepEnd ? text.size() : 0;
+	std::string result = dots;
+	while (keepEnd ? boundary > 0 : boundary < text.size()) {
+		do {
+			if (keepEnd) --boundary;
+			else ++boundary;
+		} while (boundary > 0 && boundary < text.size() &&
+			(static_cast<unsigned char>(text[boundary]) & 0xc0u) == 0x80u);
+		std::string candidate = keepEnd ? dots + text.substr(boundary) :
+			text.substr(0, boundary) + dots;
+		if (TextWidth(candidate, scale) > maximumWidth) break;
+		result = std::move(candidate);
+	}
+	return result;
+}
+
 int SystemFont::LineHeight(int scale) const {
 	if (scale <= 0) return 0;
 	const int bitmapLineHeight = TerminusBitmapFont(impl_->bitmapPixelSize).lineHeight * scale;

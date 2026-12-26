@@ -774,6 +774,8 @@ should normally be added to one of these focused modules and covered by the matc
   source-unavailable and processing failures remain terminal results.
 - `system_font` and `bitmap_font`: desktop-font discovery, UTF-8 shaping, measurement, rasterization,
   and exact embedded-glyph ink bounds for crisp renderer overlays such as menu mnemonics. The
+  viewer, file browser and editing dialogs share `SystemFont::ClipText`. It measures complete
+  UTF-8 characters, keeping the beginning of a label or the end of an input field. The
   size-indexed atlas contains each real monochrome Terminus bitmap strike as a separate array, so
   glyph offsets remain bounded and no scaled outline glyphs are introduced. Bitmap widths use
   the strike's fixed advance multiplied by the byte count of the printable ASCII label.
