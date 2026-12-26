@@ -4872,6 +4872,28 @@ void TestSystemFontResolutionAndUnicodeRendering() {
 		"bitmap mode did not use the selected native strike for drawing and measurement");
 }
 
+void TestCachedUiLabelGeometry() {
+	jpegview_linux::SystemFont font("DejaVu Sans Mono 12");
+	font.Configure(true, 12);
+	const std::string text = "WWWW-1234";
+	const int width = font.TextWidth("WWW...");
+	Expect(font.ClipText(text, width) == "WWW..." && font.ClipText(text, width) == "WWW..." &&
+		font.ClipText(text, width, 1, jpegview_linux::EllipsisPosition::Start) == "...234" &&
+		font.ClipText(text, font.TextWidth("W...")) == "W...",
+		"cached label lost its clipping width or direction");
+	const auto scaled = font.ClipText(text, width, 2);
+	Expect(scaled != "WWW..." && font.TextWidth(scaled, 2) <= width,
+		"cached label did not respect its drawing scale");
+	font.Configure(true, 24);
+	const auto enlarged = font.ClipText(text, width);
+	Expect(enlarged != "WWW..." && font.TextWidth(enlarged) <= width,
+		"system font size change retained a stale clipped string");
+	font.Configure(false, 12);
+	Expect(font.ClipText(text, 36) == "WWW..." &&
+		font.ClipText(text, 36, 1, jpegview_linux::EllipsisPosition::Start) == "...234",
+		"switching to a bitmap strike retained proportional text metrics");
+}
+
 void TestUiTextClipping() {
 	using jpegview_linux::EllipsisPosition;
 	jpegview_linux::SystemFont font("DejaVu Sans 12");
@@ -5842,6 +5864,7 @@ const TestCase kTests[] = {
 	{"grayscale-spectrum-calculation-and-scaling", &TestGrayscaleSpectrumCalculationAndScaling},
 	{"image-spectrum-worker-generation-deduplication-and-shutdown", &TestImageSpectrumWorkerGenerationDeduplicationAndShutdown},
 	{"image-info-formatting", &TestImageInfoFormatting},
+	{"cached-ui-label-geometry", &TestCachedUiLabelGeometry},
 	{"system-font-resolution-and-unicode-rendering", &TestSystemFontResolutionAndUnicodeRendering},
 	{"ui-text-clipping", &TestUiTextClipping},
 	{"playback-scheduler-timing-and-modes", &TestPlaybackSchedulerTimingAndModes},

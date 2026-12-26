@@ -4,11 +4,13 @@
 #include <pango/pangoft2.h>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstring>
 #include <cstdlib>
 #include <dlfcn.h>
 #include <fstream>
+#include <functional>
 #include <sstream>
 #include <utility>
 
@@ -370,6 +372,41 @@ struct SystemFont::Impl {
 		return layout;
 	}
 
+	int Measure(std::string_view text, int scale) const {
+		if (!useSystemFont && TerminusBitmapCanRender(text)) {
+			return TerminusBitmapTextWidth(text, bitmapPixelSize, scale);
+		}
+		PangoLayout* measured = Layout(text, scale);
+		if (measured == nullptr) return 0;
+		int width = 0;
+		api->layoutGetPixelSize(measured, &width, nullptr);
+		return width;
+	}
+
+	struct Label {
+		std::string text;
+		int scale = 0;
+		int width = 0;
+		int clipWidth = 0;
+		EllipsisPosition ellipsis = EllipsisPosition::End;
+		std::string clipped;
+	};
+
+	// A collision replaces one entry. Bound both the number and size of labels
+	// retained while scrolling through an arbitrarily large directory.
+	Label* Lookup(std::string_view text, int scale) {
+		if (text.size() > 4096) return nullptr;
+		auto& label = labels[std::hash<std::string_view>{}(text) % labels.size()];
+		if (label.scale != scale || label.text != text) {
+			label.text = text;
+			label.scale = scale;
+			label.width = Measure(text, scale);
+			label.clipWidth = 0;
+		}
+		return &label;
+	}
+
+	std::array<Label, 512> labels;
 	mutable bool initializationAttempted = false;
 	mutable FontApi* api = nullptr;
 	mutable std::string description;
@@ -404,6 +441,7 @@ bool SystemFont::Configure(bool useSystemFont, int pixelSize) {
 	}
 	impl_->measuredLineHeightScale = 0;
 	impl_->measuredLineHeight = 0;
+	for (auto& label : impl_->labels) label.scale = 0;
 	++impl_->configurationRevision;
 	return true;
 }
@@ -424,19 +462,32 @@ std::uint64_t SystemFont::ConfigurationRevision() const {
 int SystemFont::TextWidth(std::string_view text, int scale) const {
 	if (text.empty() || scale <= 0) return 0;
 	if (UsesBitmapFont(text)) return TerminusBitmapTextWidth(text, impl_->bitmapPixelSize, scale);
-	PangoLayout* layout = impl_->Layout(text, scale);
-	if (layout == nullptr) return 0;
-	int width = 0;
-	impl_->api->layoutGetPixelSize(layout, &width, nullptr);
-	return width;
+	const auto* label = impl_->Lookup(text, scale);
+	return label ? label->width : impl_->Measure(text, scale);
 }
 
 std::string SystemFont::ClipText(const std::string& text, int maximumWidth, int scale,
 	EllipsisPosition ellipsis) const {
-	if (maximumWidth <= 0) return {};
-	if (TextWidth(text, scale) <= maximumWidth) return text;
+	if (maximumWidth <= 0 || text.empty()) return {};
+	if (scale <= 0) return text;
 	const std::string dots = "...";
-	if (TextWidth(dots, scale) > maximumWidth) return {};
+	if (UsesBitmapFont(text)) {
+		const int advance = TerminusBitmapTextWidth(" ", impl_->bitmapPixelSize, scale);
+		const auto cells = static_cast<std::size_t>(maximumWidth / advance);
+		if (cells >= text.size()) return text;
+		if (cells < dots.size()) return {};
+		const auto count = cells - dots.size();
+		return ellipsis == EllipsisPosition::Start ? dots + text.substr(text.size() - count) :
+			text.substr(0, count) + dots;
+	}
+	auto* label = impl_->Lookup(text, scale);
+	if ((label ? label->width : impl_->Measure(text, scale)) <= maximumWidth) return text;
+	if (label && label->clipWidth == maximumWidth && label->ellipsis == ellipsis) {
+		return label->clipped;
+	}
+	// Intermediate strings must not evict the label being measured. Preserve
+	// shaping of the dots together with the visible text (including kerning).
+	if (impl_->Measure(dots, scale) > maximumWidth) return {};
 	// Inputs keep the end nearest the caret. Labels keep their beginning.
 	const bool keepEnd = ellipsis == EllipsisPosition::Start;
 	std::size_t boundary = keepEnd ? text.size() : 0;
@@ -449,8 +500,13 @@ std::string SystemFont::ClipText(const std::string& text, int maximumWidth, int 
 			(static_cast<unsigned char>(text[boundary]) & 0xc0u) == 0x80u);
 		std::string candidate = keepEnd ? dots + text.substr(boundary) :
 			text.substr(0, boundary) + dots;
-		if (TextWidth(candidate, scale) > maximumWidth) break;
+		if (impl_->Measure(candidate, scale) > maximumWidth) break;
 		result = std::move(candidate);
+	}
+	if (label) {
+		label->clipped = result;
+		label->clipWidth = maximumWidth;
+		label->ellipsis = ellipsis;
 	}
 	return result;
 }

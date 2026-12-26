@@ -783,7 +783,10 @@ should normally be added to one of these focused modules and covered by the matc
   resolves automatic pixel sizes from SDL display DPI and exposes only real strikes in bitmap mode;
   system mode uses Pango for ASCII and Unicode at the selected pixel size. Viewer refreshes this
   configuration on startup and display moves, while `TextRenderer` drops cached font textures when
-  its configuration revision changes. The SDL adapter creates printable-ASCII bitmap-font textures
+  its configuration revision changes. `SystemFont` reuses shaped widths and clipped strings for up
+  to 512 labels of at most 4096 bytes each. It checks text, scale, clipping width and ellipsis
+  position, and invalidates these measurements on font changes. Printable bitmap labels use
+  fixed cell counts for clipping. The SDL adapter creates printable-ASCII bitmap-font textures
   with nearest-neighbor sampling while keeping best-quality sampling for image textures, preventing
   filtering from adding pixels to blank glyph cells. Make embeds
   `third_party/terminus-font-license.txt` for the entrypoint's `--font-license` option so the

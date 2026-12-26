@@ -324,6 +324,7 @@ they support.
    activates it, while duplicate letters cycle matching entries for Enter. Printable-ASCII
    underlines follow visible bitmap-glyph bounds, avoiding stray pixels in the blank part of a
    character cell. Hovering or moving the selection reuses the menu's measured text and columns.
+   The browser and editing dialogs also reuse measured system-font labels during repainting.
 
 9. **Portable file and desktop operations.** The branch adds a native open/save browser, processed
    full-size and screen-size saving with overwrite confirmation, live case-insensitive filename
