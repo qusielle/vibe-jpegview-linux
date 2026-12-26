@@ -1,4 +1,5 @@
 #include "sdl_abi.h"
+#include "sdl_drop_batch.h"
 #include "file_list.h"
 #include "file_list_scan_worker.h"
 #include "file_list_sort_worker.h"
@@ -15805,6 +15806,12 @@ private:
 			modalState.contextMenu = contextMenuOpen_;
 			const jpegview_linux::ModalEventRoute modalRoute =
 				jpegview_linux::ResolveModalEventRoute(modalState);
+			if (event.type == SDL_DROPBEGIN || event.type == SDL_DROPFILE ||
+				event.type == SDL_DROPTEXT || event.type == SDL_DROPCOMPLETE) {
+				auto files = droppedFiles_.Consume(event.drop, modalRoute == jpegview_linux::ModalEventRoute::Viewer);
+				if (!files.empty()) OpenDroppedFiles(files);
+				continue;
+			}
 			if (modalRoute == jpegview_linux::ModalEventRoute::ArchivePassword) {
 				HandleArchivePasswordEvents(event, running);
 				continue;
@@ -16196,19 +16203,6 @@ private:
 				} else if (event.wheel.y < 0) {
 					NextImage();
 				}
-				break;
-			case SDL_DROPBEGIN:
-				pendingDroppedFiles_.clear();
-				break;
-			case SDL_DROPFILE:
-				if (event.drop.file != nullptr) {
-					pendingDroppedFiles_.emplace_back(event.drop.file);
-					SDL_free(event.drop.file);
-				}
-				break;
-			case SDL_DROPCOMPLETE:
-				OpenDroppedFiles(pendingDroppedFiles_);
-				pendingDroppedFiles_.clear();
 				break;
 			default:
 				break;
@@ -16838,7 +16832,7 @@ private:
 	jpegview_linux::GoToImageNumberModel goToImageNumberDialog_;
 	jpegview_linux::AdvancedConfigurationModel advancedConfiguration_;
 	std::string advancedConfigurationLocation_;
-	std::vector<std::string> pendingDroppedFiles_;
+	jpegview_linux::SdlDropBatch droppedFiles_;
 	std::unique_ptr<jpegview_linux::FileList> fileListBeforeClipboard_;
 	fs::path clipboardTempFile_;
 	fs::path clipboardTempDirectory_;

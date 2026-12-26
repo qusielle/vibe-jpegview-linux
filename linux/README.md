@@ -15,6 +15,8 @@ they support.
    entry, the upstream JPEGView application icon, Ubuntu 20.04, 22.04, 24.04, and 26.04 build containers,
    AppImage packaging with bundled SDL and codec runtimes, and Ubuntu 24.04/26.04 `.deb` packages
    whose build and runtime dependencies come from the corresponding standard Ubuntu repositories.
+   A file drop opens as a batch. If a dialog or menu receives part of the drop, the viewer ignores
+   the entire batch.
 
 2. **Broad native format and color support.** Linux decoding covers JPEG, PNG/APNG, GIF, BMP, TGA,
    PSD, PNM, QOI, WebP, TIFF, HEIF/HEIC, AVIF, JPEG XL, JPEG XR, LibRaw camera formats, flattened

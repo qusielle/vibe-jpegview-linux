@@ -864,6 +864,8 @@ should normally be added to one of these focused modules and covered by the matc
   substitution of signed latitude/longitude values. Viewer exposes the action only for metadata
   matching the selected source, through the EXIF location row and a conditional context-menu entry;
   launching the desktop URL handler always requires an explicit user action.
+- `sdl_drop_batch` consumes SDL file and text payloads before modal dispatch. Only file paths from
+  a complete viewer-owned drop reach the scan worker, in the order delivered by SDL.
 - `event_loop_model`: renderer-thread frame invalidation reasons, wrapping SDL tick-deadline
   selection, adjacent pointer-motion accumulation, and a process-wide coalesced completion wake.
   Workers publish their owned payloads to their normal generation-checked queues before notifying;

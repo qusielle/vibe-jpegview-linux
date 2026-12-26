@@ -5,6 +5,7 @@
 #include "perspective_correction_model.h"
 #include "perspective_dialog_layout.h"
 #include "context_menu_renderer.h"
+#include "sdl_drop_batch.h"
 
 #include <limits>
 
@@ -5496,6 +5497,29 @@ void TestEventLoopInvalidationDeadlinesWakeupsAndMotion() {
 		"large motion accumulation overflowed the SDL relative-coordinate range");
 }
 
+void TestDropBatchOwnership() {
+	jpegview_linux::SdlDropBatch batch;
+	const auto deliver = [&](Uint32 type, bool viewerActive, const char* payload = nullptr) {
+		SDL_DropEvent event{type, 0, payload ? SDL_strdup(payload) : nullptr, 0};
+		auto files = batch.Consume(event, viewerActive);
+		Expect(!event.file, "SDL drop payload was left with the caller");
+		return files;
+	};
+	deliver(SDL_DROPBEGIN, true);
+	deliver(SDL_DROPFILE, true, "first.jpg");
+	deliver(SDL_DROPFILE, false, "ignored.jpg");
+	Expect(deliver(SDL_DROPCOMPLETE, true).empty(), "a modal split a file drop");
+	deliver(SDL_DROPBEGIN, false);
+	deliver(SDL_DROPFILE, true, "ignored.jpg");
+	Expect(deliver(SDL_DROPCOMPLETE, true).empty(), "a drop started in a modal escaped to the viewer");
+	deliver(SDL_DROPBEGIN, true);
+	deliver(SDL_DROPFILE, true, "a.jpg");
+	deliver(SDL_DROPTEXT, true, "ignored text");
+	deliver(SDL_DROPFILE, true, "b.jpg");
+	Expect(deliver(SDL_DROPCOMPLETE, true) == std::vector<std::string>{"a.jpg", "b.jpg"} &&
+		deliver(SDL_DROPCOMPLETE, true).empty(), "drop batch was reordered or delivered twice");
+}
+
 void TestModalEventRouterPrecedence() {
 	using jpegview_linux::ModalEventRoute;
 	using jpegview_linux::ModalEventState;
@@ -5895,6 +5919,7 @@ const TestCase kTests[] = {
 	{"playback-scheduler-animation-frame-controls", &TestPlaybackSchedulerAnimationFrameControls},
 	{"playback-scheduler-held-frame-failure", &TestPlaybackSchedulerHeldFrameFailureKeepsPresentedFrame},
 	{"event-loop-invalidation-deadlines-wakeups-and-motion", &TestEventLoopInvalidationDeadlinesWakeupsAndMotion},
+	{"drop-batch-ownership", &TestDropBatchOwnership},
 	{"modal-event-router-precedence", &TestModalEventRouterPrecedence},
 	{"go-to-image-number-model", &TestGoToImageNumberModel},
 	{"pixel-color-sampler-bgra-rgba-and-bounds", &TestPixelColorSamplerReadsBgraAsRgba},

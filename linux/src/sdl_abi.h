@@ -305,6 +305,7 @@ int SDL_SetClipboardText(const char* text);
 char* SDL_GetClipboardText();
 void SDL_StartTextInput();
 void SDL_StopTextInput();
+char* SDL_strdup(const char* text);
 void SDL_free(void* memory);
 SDL_Surface* SDL_CreateRGBSurfaceFrom(void* pixels, int width, int height, int depth,
 	int pitch, Uint32 redMask, Uint32 greenMask, Uint32 blueMask, Uint32 alphaMask);
