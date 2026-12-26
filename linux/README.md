@@ -92,8 +92,9 @@ they support.
    and active-spread preparation stays admissible when those limits are full. Retained speculative
    image textures use
    at most the smaller of half the shared cache budget and 256 MiB; this is an internal limit, not a
-   separate setting. Active spreads take priority, and no more than one speculative image upload runs
-   in each renderer-maintenance opportunity. Interaction pauses speculative uploads. Image textures
+   separate setting. Both pages of an active spread keep their preparation and upload priority when
+   neighbor preloading requests the same image. Each renderer-maintenance opportunity admits at most
+   one speculative image upload. Interaction pauses speculative uploads. Image textures
    larger than 8 MiB upload in private bands of at most 4 MiB and become visible only after the full
    texture succeeds. Eligible bands resume promptly between event-loop waits; uploads held for cache
    admission resume when capacity returns. Obsolete image textures are retired incrementally after

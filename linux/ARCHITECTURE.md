@@ -483,7 +483,10 @@ should normally be added to one of these focused modules and covered by the matc
   visible thumbnails and list scans yield until the partner is ready.
   Speculative display preparation reserves completion capacity before processing: at most two
   in-flight or unconsumed speculative frames and 64 MiB of predicted pixels. Active-image and
-  active-spread work bypass those speculative limits. Oversized speculative requests are skipped at
+  active-spread work bypass those speculative limits. When a neighbor request shares the key of
+  an active spread, the spread keeps its work class while queued, running, or waiting for upload.
+  Replacing the neighbor plan also preserves that demand until the presentation owner cancels it.
+  Oversized speculative requests are skipped at
   admission, and workers wait when a valid speculative result cannot fit; cached speculative
   completions wait as metadata until a slot is free. Consuming, promoting, canceling, or rejecting a
   result releases its reservation. Thus a paused renderer cannot let completed speculative pixels

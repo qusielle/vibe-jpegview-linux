@@ -63,6 +63,15 @@ bool IsSpeculativeDisplayWork(bool foreground, PerfWorkClass workClass) {
 	return !foreground && workClass != PerfWorkClass::ActiveImageSpread;
 }
 
+bool PreferIncomingBackgroundClass(PerfWorkClass current, std::size_t currentPriority,
+	PerfWorkClass incoming, std::size_t incomingPriority) {
+	if (current != incoming) {
+		if (current == PerfWorkClass::ActiveImageSpread) return false;
+		if (incoming == PerfWorkClass::ActiveImageSpread) return true;
+	}
+	return incomingPriority <= currentPriority;
+}
+
 bool ClassifyArchiveMemberWithSourceAdmission(const fs::path& path,
 	WorkContext context, bool& archiveMember) {
 	archiveMember = false;
@@ -894,7 +903,8 @@ struct DisplayImageCache::Impl {
 		const bool preserveForeground = existing != completed.end() && existing->priority == 0;
 		const bool preserveBetterPriority = existing != completed.end() &&
 			priorityMode == CachedCompletionPriorityMode::PreserveBest &&
-			existing->priority < priority;
+			!PreferIncomingBackgroundClass(existing->workClass, existing->priority,
+				workClass, priority);
 		const bool preserveExisting = preserveForeground || preserveBetterPriority;
 		const std::size_t effectivePriority = preserveExisting ? existing->priority : priority;
 		const PerfWorkClass effectiveWorkClass = preserveExisting ? existing->workClass : workClass;
@@ -1881,11 +1891,14 @@ std::vector<std::string> DisplayImageCache::RequestBackgroundBatch(
 			if (!desiredPriority.second) desiredPriority.first->second =
 				std::min(desiredPriority.first->second, priority);
 
-		const auto cached = impl_->entries.find(cacheKey);
-		if (cached != impl_->entries.end()) {
+			const auto cached = impl_->entries.find(cacheKey);
+			if (cached != impl_->entries.end()) {
 				impl_->Touch(cached);
-				impl_->SetProtection(cached,
-					CacheProtectionForWorkClass(classifiedRequest.workClass));
+				const CacheProtectionTier incoming =
+					CacheProtectionForWorkClass(classifiedRequest.workClass);
+				if (cached->second.protection != CacheProtectionTier::Active) {
+					impl_->SetProtection(cached, incoming);
+				}
 				impl_->QueueCachedCompletion(cached->second.image, priority,
 					classifiedRequest.workClass);
 				continue;
@@ -1905,7 +1918,9 @@ std::vector<std::string> DisplayImageCache::RequestBackgroundBatch(
 			const auto inFlight = impl_->inFlightPriorities.find(cacheKey);
 			if (inFlight != impl_->inFlightPriorities.end() &&
 				!impl_->ActiveRequestWasCancelled(cacheKey)) {
-				if (priority <= inFlight->second) {
+				if (inFlight->second != 0 && PreferIncomingBackgroundClass(
+					impl_->inFlightWorkClasses[cacheKey], inFlight->second,
+					classifiedRequest.workClass, priority)) {
 					impl_->inFlightWorkClasses[cacheKey] = classifiedRequest.workClass;
 				}
 				inFlight->second = std::min(inFlight->second, priority);
@@ -1928,7 +1943,8 @@ std::vector<std::string> DisplayImageCache::RequestBackgroundBatch(
 				if (work.request.cancellation && work.request.cancellation->load()) {
 					work.request = classifiedRequest;
 				}
-				if (priority <= work.request.priority) {
+				if (PreferIncomingBackgroundClass(work.request.workClass,
+					work.request.priority, classifiedRequest.workClass, priority)) {
 					work.request.workClass = classifiedRequest.workClass;
 				}
 				work.request.priority = std::min(work.request.priority, priority);
@@ -2156,6 +2172,8 @@ void DisplayImageCache::Prefetch(const std::vector<DisplayImageRequest>& request
 					std::max<std::size_t>(1, work.request.priority);
 			}
 		}
+		// Foreground and spread requests outlive neighbor-plan replacement.
+		const auto preservedPresentationKeys = impl_->desiredPrefetchKeys;
 		for (const DisplayImageRequest& request : prioritizedRequests) {
 			if (!request.Valid() || request.cacheKey != MakeCacheKey(request.source,
 				request.frameIndex, request.targetWidth, request.targetHeight,
@@ -2164,6 +2182,9 @@ void DisplayImageCache::Prefetch(const std::vector<DisplayImageRequest>& request
 				request.fileBackedFormat == FileBackedDisplayFormat::Svg && !request.decoded) ||
 				request.key != SerializeCacheKey(request.cacheKey)) continue;
 			const DisplayImageCacheKey& cacheKey = request.cacheKey;
+			if (request.workClass != PerfWorkClass::ActiveImageSpread &&
+				preservedPresentationKeys.count(cacheKey) &&
+				!impl_->ActiveRequestWasCancelled(cacheKey)) continue;
 			const std::size_t requestPriority = std::max<std::size_t>(1, request.priority);
 			impl_->desiredPrefetchKeys.insert(cacheKey);
 			impl_->desiredPrefetchPriorities[cacheKey] = requestPriority;

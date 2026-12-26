@@ -2690,6 +2690,12 @@ void TestDisplayImageCacheEmptyPrefetchPreservesForegroundAndSpread() {
 	}
 	cache.Request(directForeground);
 	cache.RequestBackgroundBatch({queuedSpread});
+	auto neighborOfQueued = queuedSpread;
+	auto neighborOfActive = inFlightSpread;
+	neighborOfQueued.workClass = jpegview_linux::PerfWorkClass::NearestNavigationNeighbor;
+	neighborOfActive.workClass = jpegview_linux::PerfWorkClass::NearestNavigationNeighbor;
+	cache.RequestBackgroundBatch({neighborOfQueued, neighborOfActive});
+	cache.Prefetch({neighborOfQueued, neighborOfActive});
 	const auto queuedStats = cache.GetDiagnostics();
 	cache.Prefetch({});
 	const auto retainedStats = cache.GetDiagnostics();
@@ -2699,7 +2705,10 @@ void TestDisplayImageCacheEmptyPrefetchPreservesForegroundAndSpread() {
 	}
 	changed.notify_all();
 	const bool cacheIdle = cache.WaitUntilIdle(std::chrono::seconds(2));
-	const auto completed = cache.TakeCompleted(3);
+	cache.RequestBackgroundBatch({neighborOfQueued, neighborOfActive});
+	cache.Prefetch({neighborOfQueued, neighborOfActive});
+	const auto completed = cache.TakeCompleted(3, {
+		jpegview_linux::PerfWorkClass::ActiveImageSpread});
 	std::set<std::string> completedKeys;
 	for (const auto& image : completed) {
 		if (image) completedKeys.insert(image->key);
@@ -2709,7 +2718,7 @@ void TestDisplayImageCacheEmptyPrefetchPreservesForegroundAndSpread() {
 		retainedStats.foregroundQueued == 1 && retainedStats.backgroundQueued == 1 &&
 		completedKeys == std::set<std::string>{inFlightSpread.key,
 			directForeground.key, queuedSpread.key},
-		"empty neighbor prefetch canceled foreground or active-spread display work");
+		"overlapping or empty neighbor plans demoted foreground or active-spread display work");
 }
 
 void TestDisplayCacheCanceledSpreadStaysCanceledAcrossEmptyPrefetch() {
