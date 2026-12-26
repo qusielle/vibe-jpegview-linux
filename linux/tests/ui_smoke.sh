@@ -973,7 +973,9 @@ count_pressure_selection_work() {
 }
 pressure_before_selection=$(count_pressure_selection_work)
 pressure_input_marker=$(awk -F, 'END { print $1 + 0 }' "$pressure_trace")
-DISPLAY=":$display_number" xdotool key Right
+# Separate the release from the first presentation so the two events cannot
+# coalesce and hide a redundant redraw on key-up.
+DISPLAY=":$display_number" xdotool keydown Right
 assert_title_prefix "02-neighbor.ppm" \
 	"the pressure-tested neighbor was not selected after its renderer texture was ready"
 pressure_input_to_present_us=''
@@ -989,6 +991,7 @@ if [ -z "$pressure_input_to_present_us" ] || [ "$pressure_input_to_present_us" -
 	cat "$pressure_trace" >&2
 	exit 1
 fi
+DISPLAY=":$display_number" xdotool keyup Right
 echo "UI smoke test: ready-neighbor first presentation took ${pressure_input_to_present_us} us"
 if [ "$visual_assertions" -eq 1 ]; then
 	DISPLAY=":$display_number" import -window "$window_id" \
@@ -1004,6 +1007,15 @@ if [ "$visual_assertions" -eq 1 ]; then
 	esac
 fi
 sleep 0.5
+if ! awk -F, -v marker="$pressure_input_marker" '
+	$1 > marker && $2 == "input_to_present" { inputs++ }
+	$1 > marker && $2 == "event_handling" && $7 == 769 && inputs == 1 { released = 1 }
+	END { exit !(released && inputs == 1) }
+' "$pressure_trace"; then
+	echo "UI smoke test: releasing Right was missed or presented the ready neighbor twice" >&2
+	cat "$pressure_trace" >&2
+	exit 1
+fi
 pressure_after_selection=$(count_pressure_selection_work)
 if [ "$pressure_after_selection" != "$pressure_before_selection" ]; then
 	echo "UI smoke test: selecting a pressure-tested ready neighbor repeated active image work ($pressure_before_selection -> $pressure_after_selection)" >&2

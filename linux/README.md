@@ -214,8 +214,9 @@ they support.
    through structured results or cache diagnostics, and canceled work releases its admission and memory
    reservations. Drawing reads prepared presentation state; source work, cache scheduling, completion
    application, and cache-recency updates run in the event/update phase. Preparing a neighboring
-   texture leaves a stationary image on screen without presenting it again. The event loop waits
-   for input, coalesced completion notifications, timed
+   texture leaves a stationary image on screen without presenting it again. Releasing a key in
+   the main viewer also avoids a redundant redraw. The event loop waits for input, coalesced
+   completion notifications, timed
    playback/transition/overlay deadlines, and a bounded fallback poll. Consecutive pointer-motion
    events are accumulated only while their button state and event target remain unchanged.
 

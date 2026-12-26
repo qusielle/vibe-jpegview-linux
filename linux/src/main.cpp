@@ -15772,6 +15772,31 @@ private:
 					RepositionContextMenuToFit();
 				}
 			}
+			jpegview_linux::ModalEventState modalState;
+			modalState.archivePassword = archivePasswordDialog_.IsOpen() ||
+				archivePasswordValidationPending_;
+			modalState.confirmation = confirmationOpen_;
+			modalState.help = helpOpen_;
+			modalState.about = aboutOpen_;
+			modalState.advancedConfiguration = advancedConfiguration_.IsOpen();
+			modalState.fileDialog = fileDialogOpen_;
+			modalState.batchCopy = batchCopyDialog_.IsOpen();
+			modalState.resize = resizeDialog_.IsOpen();
+			modalState.freeRotation = freeRotationDialog_.IsOpen();
+			modalState.perspectiveCorrection = perspectiveCorrectionDialog_.IsOpen();
+			modalState.fixedCropSize = cropSizeDialog_.IsOpen();
+			modalState.goToImageNumber = goToImageNumberDialog_.IsOpen();
+			modalState.unsharpMask = unsharpDialogOpen_;
+			modalState.pictureLevels = pictureLevelsPanelOpen_;
+			modalState.contextMenu = contextMenuOpen_;
+			const jpegview_linux::ModalEventRoute modalRoute =
+				jpegview_linux::ResolveModalEventRoute(modalState);
+			// Viewer commands run on key-down. TickHeldNavigation polls SDL's
+			// updated key state even without a redraw. A menu can act on release.
+			if (event.type == SDL_KEYUP && modalRoute == jpegview_linux::ModalEventRoute::Viewer) {
+				playback_.NotifyInteraction(SDL_GetTicks());
+				continue;
+			}
 			if (diagnostics.Enabled()) {
 				switch (event.type) {
 				case SDL_KEYDOWN:
@@ -15825,25 +15850,6 @@ private:
 					if (matchingTextInput) continue;
 				}
 			}
-			jpegview_linux::ModalEventState modalState;
-			modalState.archivePassword = archivePasswordDialog_.IsOpen() ||
-				archivePasswordValidationPending_;
-			modalState.confirmation = confirmationOpen_;
-			modalState.help = helpOpen_;
-			modalState.about = aboutOpen_;
-			modalState.advancedConfiguration = advancedConfiguration_.IsOpen();
-			modalState.fileDialog = fileDialogOpen_;
-			modalState.batchCopy = batchCopyDialog_.IsOpen();
-			modalState.resize = resizeDialog_.IsOpen();
-			modalState.freeRotation = freeRotationDialog_.IsOpen();
-			modalState.perspectiveCorrection = perspectiveCorrectionDialog_.IsOpen();
-			modalState.fixedCropSize = cropSizeDialog_.IsOpen();
-			modalState.goToImageNumber = goToImageNumberDialog_.IsOpen();
-			modalState.unsharpMask = unsharpDialogOpen_;
-			modalState.pictureLevels = pictureLevelsPanelOpen_;
-			modalState.contextMenu = contextMenuOpen_;
-			const jpegview_linux::ModalEventRoute modalRoute =
-				jpegview_linux::ResolveModalEventRoute(modalState);
 			if (event.type == SDL_DROPBEGIN || event.type == SDL_DROPFILE ||
 				event.type == SDL_DROPTEXT || event.type == SDL_DROPCOMPLETE) {
 				auto files = droppedFiles_.Consume(event.drop, modalRoute == jpegview_linux::ModalEventRoute::Viewer);

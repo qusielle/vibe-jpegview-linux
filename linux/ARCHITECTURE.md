@@ -874,7 +874,10 @@ should normally be added to one of these focused modules and covered by the matc
   Workers publish their owned payloads to their normal generation-checked queues before notifying.
   The SDL user event carries no payload. An unrelated neighbor upload wakes renderer maintenance
   without invalidating the frame. The selected image, magnifier and spread dependencies invalidate
-  presentation by identity. `SDL_WaitEventTimeout` sleeps until input or the next
+  presentation by identity. The viewer handles key presses and polls SDL for held navigation.
+  A key release still counts as playback interaction, but starts no input-to-present sample or
+  redraw. Modal handlers retain key releases, including Right in the context menu.
+  `SDL_WaitEventTimeout` sleeps until input or the next
   playback, transition, overlay, held-navigation, retry, or interaction-idle deadline, with a 100 ms
   fallback that drains queues if SDL rejects a wake. An eligible in-progress display-texture upload
   adds an 8 ms continuation deadline between bounded bands; uploads waiting on cache admission do
