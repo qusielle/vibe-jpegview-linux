@@ -28,10 +28,10 @@ bool DownsampleThumbnailBgra(const std::vector<std::uint8_t>& source,
 	const std::function<bool()>& shouldContinue = {},
 	bool sourceHasTransparency = true);
 
-// Bounds the display-sized source retained while a background thumbnail is
-// derived, including overflow-safe handling of invalid dimensions.
-bool CanReuseDisplayPixelsForThumbnail(int width, int height,
-	std::size_t maximumPixels);
+// The thumbnail repository is keyed by source and panel geometry. Only reuse
+// a display frame that can supply the unadjusted first frame at that size.
+bool CanReuseDisplayPixelsForThumbnail(const PreparedDisplayImage& image,
+	int maximumWidth, int maximumHeight, std::size_t maximumPixels);
 
 struct ThumbnailPreparationRequest {
 	SourceKey key;

@@ -4971,7 +4971,7 @@ private:
 		if (!prepared || prepared->key.empty()) return TextureCacheOutcome::Failed;
 		jpegview_linux::PerfContextScope workContext(pending.priority.workClass,
 			jpegview_linux::PerfExecution::EventThread);
-		if (!pending.thumbnailQueued && prepared->rotationQuarterTurns == 0) {
+		if (!pending.thumbnailQueued) {
 			QueuePreparedThumbnail(prepared);
 			pending.thumbnailQueued = true;
 		}
@@ -6085,10 +6085,14 @@ private:
 
 	void QueuePreparedThumbnail(
 		const jpegview_linux::DisplayImageCache::ImagePtr& prepared) {
-		if (!runtimeSettings_.Values().thumbnailPanelVisible || autoContrastEnabled_ || !prepared ||
+		if (!runtimeSettings_.Values().thumbnailPanelVisible || !prepared ||
 			prepared->filename.empty() || prepared->bgra.empty()) return;
+		const SDL_Rect panel = ThumbnailPanelRect();
+		const int rowHeight = jpegview_linux::ThumbnailRowHeight(
+			panel.w, kThumbnailVerticalMargin);
+		const int targetHeight = rowHeight - kThumbnailVerticalMargin * 2 - 1;
 		if (!jpegview_linux::CanReuseDisplayPixelsForThumbnail(
-			prepared->width, prepared->height, kMaximumThumbnailSourcePixels)) return;
+			*prepared, panel.w, targetHeight, kMaximumThumbnailSourcePixels)) return;
 		const jpegview_linux::SourceKey key = prepared->source.Key();
 		if (thumbnailRepository_->Find(key) != nullptr) return;
 		const std::optional<std::size_t> found = fileList_.IndexOf(prepared->filename);
@@ -6099,9 +6103,6 @@ private:
 		const std::size_t current = fileList_.CurrentIndex();
 		const std::size_t distance = index > current ? index - current : current - index;
 		const std::size_t priority = distance * 2 + (index > current ? 1 : 0);
-		const SDL_Rect panel = ThumbnailPanelRect();
-		const int rowHeight = jpegview_linux::ThumbnailRowHeight(
-			panel.w, kThumbnailVerticalMargin);
 		const jpegview_linux::PerfWorkClass workClass =
 			jpegview_linux::ThumbnailIndexVisible(fileList_.Size(), current, index,
 				panel.h, rowHeight) ? jpegview_linux::PerfWorkClass::VisibleThumbnail :
@@ -6114,7 +6115,7 @@ private:
 		request.sourceDescriptor = *listedSource;
 		request.source = prepared;
 		request.maximumWidth = panel.w;
-		request.maximumHeight = rowHeight - kThumbnailVerticalMargin * 2 - 1;
+		request.maximumHeight = targetHeight;
 		request.priority = priority;
 		request.workClass = workClass;
 		request.fileIndex = index;

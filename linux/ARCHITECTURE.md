@@ -1364,7 +1364,10 @@ worker performs final destruction after that handle releases.
 Retirement workers block while their queues are empty and poll only while queued buffers still have
 external owners; the thumbnail retirement thread starts on its first enqueue.
 When the thumbnail panel is visible, completed display frames also feed one bounded,
-very-low-priority thumbnail-resampling queue before their CPU pixels are retired. File-backed
+very-low-priority thumbnail-resampling queue before their CPU pixels are retired. Reuse checks
+the frame index, rotation, effective processing, and automatic correction on that frame's cache
+key. Its pixels must yield the same fitted thumbnail dimensions as the intrinsic source.
+File-backed
 thumbnail requests use that same worker when no display frame is available, so independent thumbnail
 reads, JPEG dimension lookup, decode, and resampling do not run on the event thread. The worker keeps
 at most one request active and two queued requests; thumbnail results carry generation, file

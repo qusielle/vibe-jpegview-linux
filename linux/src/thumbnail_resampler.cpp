@@ -154,12 +154,22 @@ bool DownsampleThumbnailBgra(const std::vector<std::uint8_t>& source,
 	return true;
 }
 
-bool CanReuseDisplayPixelsForThumbnail(int width, int height,
-	std::size_t maximumPixels) {
-	if (width <= 0 || height <= 0 || maximumPixels == 0) return false;
-	const std::size_t sourceWidth = static_cast<std::size_t>(width);
-	const std::size_t sourceHeight = static_cast<std::size_t>(height);
-	return sourceWidth <= maximumPixels / sourceHeight;
+bool CanReuseDisplayPixelsForThumbnail(const PreparedDisplayImage& image,
+	int maximumWidth, int maximumHeight, std::size_t maximumPixels) {
+	if (image.width <= 0 || image.height <= 0 || maximumWidth <= 0 || maximumHeight <= 0 ||
+		static_cast<std::size_t>(image.width) > maximumPixels /
+			static_cast<std::size_t>(image.height)) return false;
+	const DisplayImageCacheKey& key = image.cacheKey;
+	static const auto identityProcessing = EffectiveImageProcessingParams({}, false);
+	if (key.frameIndex != 0 || key.rotationQuarterTurns != 0 || key.autoContrast ||
+		!EqualEffectiveImageProcessingParams(key.processing, identityProcessing)) return false;
+	const SourceMetadata& source = image.source.Metadata();
+	if (!source.hasDimensions) return false;
+	const ThumbnailSize expected = FitThumbnailSize(source.width, source.height,
+		maximumWidth, maximumHeight);
+	const ThumbnailSize available = FitThumbnailSize(image.width, image.height,
+		maximumWidth, maximumHeight);
+	return available.width == expected.width && available.height == expected.height;
 }
 
 bool ThumbnailPreparationRequest::Valid() const {

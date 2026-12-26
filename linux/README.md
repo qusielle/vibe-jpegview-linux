@@ -1278,8 +1278,9 @@ Thumbnail pixels are loaded incrementally in nearest-to-current order and retain
 list. SDL textures are limited to the visible rows plus one viewport of rows on either side, with a
 temporary pin for an available delete-confirmation preview. Moving the strip releases textures outside
 that window; revisiting them uploads the retained pixels without another source read or decode.
-Display-ready neighbor pixels are reused for thumbnail preparation when available; remaining
-entries are decoded and resampled on one low-priority background worker. JPEG thumbnails use
+Thumbnail preparation can reuse an unadjusted first display frame that supplies the thumbnail's
+full fitted size in its original orientation. Other entries are decoded and resampled on one
+low-priority background worker. JPEG thumbnails use
 reduced-DCT decoding. The SDL thread checks that results still match the active list and panel
 geometry before retaining pixels or uploading textures. Sorting and navigation preserve pixels for
 unchanged source identities; replacing a source or changing panel geometry invalidates incompatible

@@ -3184,10 +3184,39 @@ void TestThumbnailBackgroundPreparation() {
 		svgResults.front().image->bgra.size() == 64u * 32u * 4u,
 		"SVG thumbnail output did not preserve aspect ratio at the bounded raster size");
 #endif
-	Expect(jpegview_linux::CanReuseDisplayPixelsForThumbnail(1920, 1080, 4u * 1024u * 1024u) &&
-		!jpegview_linux::CanReuseDisplayPixelsForThumbnail(8000, 6000, 4u * 1024u * 1024u) &&
-		!jpegview_linux::CanReuseDisplayPixelsForThumbnail(0, 1080, 4u * 1024u * 1024u),
-		"thumbnail display-source bound accepted an invalid or oversized frame");
+	jpegview_linux::PreparedDisplayImage candidate;
+	candidate.source = candidate.source.WithImageProperties(3840, 2160, false);
+	candidate.cacheKey.processing = jpegview_linux::EffectiveImageProcessingParams({}, false);
+	candidate.width = 1920;
+	candidate.height = 1080;
+	const auto reusable = [&] {
+		return jpegview_linux::CanReuseDisplayPixelsForThumbnail(candidate, 160, 100,
+			4u * 1024u * 1024u);
+	};
+	Expect(reusable(), "an unadjusted first frame could not provide its fitted thumbnail");
+	candidate.cacheKey.autoContrast = true;
+	Expect(!reusable(), "automatic correction leaked into a source thumbnail");
+	candidate.cacheKey.autoContrast = false;
+	candidate.cacheKey.processing.gamma = 1.5;
+	Expect(!reusable(), "saved picture levels leaked into a source thumbnail");
+	candidate.cacheKey.processing.gamma = 1.0;
+	candidate.cacheKey.frameIndex = 1;
+	Expect(!reusable(), "an animation's later frame could replace its source thumbnail");
+	candidate.cacheKey.frameIndex = 0;
+	candidate.cacheKey.rotationQuarterTurns = 2;
+	Expect(!reusable(), "a rotated spread frame could replace its source thumbnail");
+	candidate.cacheKey.rotationQuarterTurns = 0;
+	candidate.width = 32;
+	candidate.height = 18;
+	Expect(!reusable(), "a zoomed-out display supplied a permanently undersized thumbnail");
+	candidate.source = candidate.source.WithImageProperties(32, 18, false);
+	Expect(reusable(), "a full-resolution small source could not supply its thumbnail");
+	candidate.width = 8000;
+	candidate.height = 6000;
+	candidate.source = candidate.source.WithImageProperties(8000, 6000, false);
+	Expect(!reusable(), "an oversized display frame could be held for thumbnail preparation");
+	candidate.width = 0;
+	Expect(!reusable(), "an invalid display frame could be used for thumbnail preparation");
 	auto source = std::make_shared<jpegview_linux::PreparedDisplayImage>();
 	source->width = 4;
 	source->height = 4;
